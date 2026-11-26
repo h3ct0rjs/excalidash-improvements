@@ -4,16 +4,20 @@ Fork of [ZimengXiong/ExcaliDash](https://github.com/ZimengXiong/ExcaliDash) that
 
 ## What differs from upstream
 
-| Path | Change |
-| --- | --- |
-| `scripts/build-excalidraw-animate.sh` | Clones the 8gears fork at a pinned commit, applies the patch below, builds its packages and packs them into `frontend/vendor/excalidraw-animate/` |
-| `patches/excalidraw-animate-exports.patch` | Exports the animation UI from `@excalidraw/excalidraw`, and the label modules from `@excalidraw/element` (the 8gears fork only ships them to its own app) |
-| `frontend/package.json` | `@excalidraw/*` come from the packed tarballs instead of npm |
-| `frontend/src/pages/editor/EditorView.tsx` | Renders `<AnimationSidebar />` and its trigger, passes `onDuplicate`; `excalidrawAPI` prop renamed to `onExcalidrawAPI` (API of the newer Excalidraw) |
-| `frontend/src/pages/editor/useEditorCollaboration.ts` | `zoomToFitBounds` takes `fit: "contain"` instead of `fitToViewport` (same API change) |
-| `frontend/Dockerfile` | Extra first stage that runs the build script |
+| Path                                                  | Change                                                                                                                                                    |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/build-excalidraw-animate.sh`                 | Clones the 8gears fork at a pinned commit, applies the patch below, builds its packages and packs them into `frontend/vendor/excalidraw-animate/`         |
+| `patches/excalidraw-animate-exports.patch`            | Exports the animation UI from `@excalidraw/excalidraw`, and the label modules from `@excalidraw/element` (the 8gears fork only ships them to its own app) |
+| `frontend/package.json`                               | `@excalidraw/*` come from the packed tarballs instead of npm                                                                                              |
+| `frontend/src/pages/editor/EditorView.tsx`            | Renders `<AnimationSidebar />` and its trigger, passes `onDuplicate`; `excalidrawAPI` prop renamed to `onExcalidrawAPI` (API of the newer Excalidraw)     |
+| `frontend/src/pages/editor/useEditorCollaboration.ts` | `zoomToFitBounds` takes `fit: "contain"` instead of `fitToViewport` (same API change)                                                                     |
+| `frontend/Dockerfile`                                 | Extra first stage that runs the build script                                                                                                              |
 
 The backend is untouched: animation settings live in each element's `customData`, which the stock backend already stores.
+
+## CI
+
+`.github/workflows/fork-ci.yml` runs the upstream checks (backend tests, repo checks, both E2E modes) after `.github/actions/excalidraw-animate` restores or builds the packed editor packages. The upstream `CI` workflow (`test.yml`) is kept unmodified, so merges from upstream stay clean, and is disabled in this repository's Actions settings: it installs the frontend without those packages and ends in upstream's release jobs.
 
 ## Published images
 

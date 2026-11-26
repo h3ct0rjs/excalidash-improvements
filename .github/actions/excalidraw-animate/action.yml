@@ -1,0 +1,20 @@
+name: Excalidraw animate packages
+description: >-
+  Provides frontend/vendor/excalidraw-animate/*.tgz, which frontend/package.json
+  installs from. Restores them from cache, or builds them with
+  scripts/build-excalidraw-animate.sh. Run it before `npm ci` in frontend/.
+
+runs:
+  using: composite
+  steps:
+    - name: Restore packed packages
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: frontend/vendor/excalidraw-animate
+        key: excalidraw-animate-${{ hashFiles('scripts/build-excalidraw-animate.sh', 'patches/excalidraw-animate-exports.patch') }}
+
+    - name: Build packed packages
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: sh scripts/build-excalidraw-animate.sh
