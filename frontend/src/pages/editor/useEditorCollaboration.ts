@@ -213,8 +213,9 @@ export const useEditorCollaboration = ({
       const { appState: next } = zoomToFitBounds({
         bounds,
         appState: api.getAppState(),
-        fitToViewport: true,
-        viewportZoomFactor: 1,
+        // zoomToFitBounds of the newer Excalidraw: "contain" is the old
+        // fitToViewport with a zoom factor of 1.
+        fit: "contain",
       });
       isSyncing.current = true;
       try {

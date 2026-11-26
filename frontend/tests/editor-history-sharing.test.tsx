@@ -41,6 +41,9 @@ vi.mock("@excalidraw/excalidraw", () => {
     }),
     exportToSvg: vi.fn(async () => ({ outerHTML: "<svg />" })),
     exportToCanvas: vi.fn(),
+    AnimationSidebar: () => null,
+    AnimationSidebarTrigger: () => null,
+    remapAnimationReferences: vi.fn(),
   };
 });
 vi.mock("../src/api", () => ({
