@@ -224,7 +224,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           type="button"
                           aria-expanded={isExpanded}
-                          aria-label={`${toggleLabel}: ${collection.name}`}
+                          aria-label={toggleLabel}
+                          aria-controls={`collection-drawings-${collection.id}`}
                           title={toggleLabel}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -232,7 +233,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           }}
                           onDoubleClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}
-                          className="-ml-1.5 -mr-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-900 dark:text-neutral-500 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-900 dark:text-neutral-500 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
                         >
                           {isExpanded ? (
                             <Minus size={13} strokeWidth={2.5} />

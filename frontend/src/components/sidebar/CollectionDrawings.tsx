@@ -58,6 +58,7 @@ export const CollectionDrawings: React.FC<CollectionDrawingsProps> = ({
   return (
     <div
       className="ml-8 mr-2 border-l-2 border-slate-200 pl-1 dark:border-neutral-700"
+      id={`collection-drawings-${collectionId}`}
       data-testid={`collection-drawings-${collectionId}`}
     >
       {state.status === "loading" && note(t("sidebar.loadingDrawings"))}

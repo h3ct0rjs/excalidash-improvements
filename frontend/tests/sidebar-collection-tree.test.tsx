@@ -39,11 +39,15 @@ const collections = [
 let renderer: ReactTestRenderer;
 const onSelectCollection = vi.fn();
 
-const toggle = (label: string) =>
-  renderer.root.findByProps({ "aria-label": label });
+const toggle = (collectionId: string) =>
+  renderer.root.findByProps({
+    "aria-controls": `collection-drawings-${collectionId}`,
+  });
 const links = () => renderer.root.findAllByType("a").map((a) => a.props.href);
-const click = async (label: string) =>
-  act(async () => toggle(label).props.onClick({ stopPropagation: vi.fn() }));
+const click = async (collectionId: string) =>
+  act(async () =>
+    toggle(collectionId).props.onClick({ stopPropagation: vi.fn() }),
+  );
 
 describe("sidebar collection tree", () => {
   beforeEach(async () => {
@@ -84,7 +88,7 @@ describe("sidebar collection tree", () => {
     expect(getDrawings).not.toHaveBeenCalled();
     expect(links()).toEqual([]);
 
-    await click("Show drawings: Architecture");
+    await click("c1");
 
     expect(getDrawings).toHaveBeenCalledWith(
       undefined,
@@ -92,10 +96,12 @@ describe("sidebar collection tree", () => {
       expect.objectContaining({ sortField: "name" }),
     );
     expect(links()).toEqual(["/editor/d1", "/editor/d2"]);
+    expect(toggle("c1").props["aria-label"]).toBe("Hide drawings");
+    expect(toggle("c1").props["aria-expanded"]).toBe(true);
     // Expanding must not also select the collection.
     expect(onSelectCollection).not.toHaveBeenCalled();
 
-    await click("Hide drawings: Architecture");
+    await click("c1");
     expect(links()).toEqual([]);
   });
 
@@ -104,7 +110,7 @@ describe("sidebar collection tree", () => {
       drawings: [],
       totalCount: 0,
     } as never);
-    await click("Show drawings: Notes");
+    await click("c2");
     expect(JSON.stringify(renderer.toJSON())).toContain("No drawings");
   });
 
@@ -113,7 +119,7 @@ describe("sidebar collection tree", () => {
       drawings: [{ id: "d1", name: "One", collectionId: "c2" }],
       totalCount: 250,
     } as never);
-    await click("Show drawings: Notes");
+    await click("c2");
     const showAll = renderer.root
       .findAllByType("button")
       .find(
