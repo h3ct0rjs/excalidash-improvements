@@ -7,7 +7,10 @@ import {
   getVisibleSceneBounds,
   zoomToFitBounds,
 } from "@excalidraw/excalidraw";
-import type { OnUserFollowedPayload } from "@excalidraw/excalidraw/types";
+import type {
+  OnUserFollowedPayload,
+  UserToFollow,
+} from "@excalidraw/excalidraw/types";
 import { toast } from "sonner";
 import type { UserIdentity } from "../../utils/identity";
 import {
@@ -111,7 +114,13 @@ export const useEditorCollaboration = ({
   const [socketMe, setSocketMe] = useState<UserIdentity>(me);
   const socketMeRef = useRef<UserIdentity>(socketMe);
   const [peers, setPeers] = useState<Peer[]>([]);
-  const [followedUserId, setFollowedUserId] = useState<string | null>(null);
+  // The newer Excalidraw leaves follow state to the host: it reports follow
+  // and unfollow intents and renders whatever `userToFollow` prop it is given.
+  const [userToFollow, setUserToFollow] = useState<UserToFollow | null>(null);
+  const userToFollowRef = useRef<UserToFollow | null>(null);
+  const followIntentRef = useRef<
+    ((payload: OnUserFollowedPayload) => void) | null
+  >(null);
   const socketRef = useRef<Socket | null>(null);
   const lastPresenceUsersRef = useRef<Peer[] | null>(null);
   const lastCursorEmit = useRef<number>(0);
@@ -192,7 +201,7 @@ export const useEditorCollaboration = ({
     // Collaborators are keyed by user id, so Excalidraw's follow target
     // (which it calls socketId) is the person, whichever tab they use.
     const followedUser = (): string | null =>
-      excalidrawAPI.current?.getAppState().userToFollow?.socketId ?? null;
+      userToFollowRef.current?.socketId ?? null;
     // From the person we follow to the leader at the end of its chain; empty
     // when the chain loops, since then nobody in it is broadcasting.
     const followChain = () => {
@@ -257,12 +266,19 @@ export const useEditorCollaboration = ({
         }
       });
       setPeers([...peersByUser.values()]);
+      // A follow ends when its target leaves the drawing.
+      const followed = userToFollowRef.current;
+      if (followed && !peersByUser.has(followed.socketId)) {
+        followIntentRef.current?.({
+          userToFollow: followed,
+          action: "UNFOLLOW",
+        });
+      }
       const collaborators = new Map<string, any>(
         api.getAppState().collaborators || [],
       );
-      // One entry per person, which Excalidraw's follow mode targets. People
-      // are listed before their first cursor move and kept while away,
-      // because Excalidraw ends a follow once its target leaves the map.
+      // One entry per person, which follow mode targets. People are listed
+      // before their first cursor move and kept while away.
       collaborators.forEach((_collaborator, userId) => {
         if (!peersByUser.has(userId)) collaborators.delete(userId);
       });
@@ -388,22 +404,32 @@ export const useEditorCollaboration = ({
     // a follower resolve the chain to the leader instead.
     const unsubscribeScrollChange = excalidrawAPI.current?.onScrollChange?.(
       () => {
-        if (!excalidrawAPI.current?.getAppState().userToFollow) {
+        if (!userToFollowRef.current) {
           emitVisibleBounds();
         }
       },
     );
-    // Excalidraw 0.18 declares an `onUserFollow` prop but never calls it;
-    // follow changes are only published through the imperative API.
-    const unsubscribeUserFollow = excalidrawAPI.current?.onUserFollow?.(
-      ({ userToFollow, action }: OnUserFollowedPayload) => {
-        // Excalidraw reports UNFOLLOW(old) before FOLLOW(new) on a switch.
-        setFollowedUserId(action === "FOLLOW" ? userToFollow.socketId : null);
-        if (action === "FOLLOW") applyLeaderBounds();
-        // Tell peers whom we follow now, for anyone following us.
-        emitVisibleBounds();
-      },
-    );
+    const handleFollowIntent = ({
+      userToFollow: target,
+      action,
+    }: OnUserFollowedPayload) => {
+      const current = userToFollowRef.current;
+      // A stale UNFOLLOW (for someone we already switched away from) is a no-op.
+      if (action === "UNFOLLOW" && current?.socketId !== target.socketId) {
+        return;
+      }
+      const next = action === "FOLLOW" ? target : null;
+      userToFollowRef.current = next;
+      setUserToFollow(next);
+      if (next) applyLeaderBounds();
+      // Tell peers whom we follow now, for anyone following us.
+      emitVisibleBounds();
+    };
+    followIntentRef.current = handleFollowIntent;
+    // The editor reports its own intents (panning away ends a follow) through
+    // the imperative API.
+    const unsubscribeUserFollow =
+      excalidrawAPI.current?.onUserFollow?.(handleFollowIntent);
     const hasNonEmptyArray = (value: unknown): value is any[] =>
       Array.isArray(value) && value.length > 0;
     // Advance only after the committed scene (and its fetched files) is merged,
@@ -735,7 +761,7 @@ export const useEditorCollaboration = ({
     const onFocus = () => {
       handleActivity(true);
       // Followers move to whichever of our tabs we are looking at.
-      if (!excalidrawAPI.current?.getAppState().userToFollow) {
+      if (!userToFollowRef.current) {
         emitVisibleBounds();
       }
     };
@@ -779,7 +805,9 @@ export const useEditorCollaboration = ({
       pendingRemoteAppStateRef.current = null;
       cursorUpdates.clear();
       lastPresenceUsersRef.current = null;
-      setFollowedUserId(null);
+      followIntentRef.current = null;
+      userToFollowRef.current = null;
+      setUserToFollow(null);
       if (socketRef.current === socket) socketRef.current = null;
       cancelAnimationFrame(animationFrameId.current);
     };
@@ -818,28 +846,18 @@ export const useEditorCollaboration = ({
     [drawingId],
   );
 
-  const toggleFollow = useCallback(
-    (peer: Peer) => {
-      const api = excalidrawAPI.current;
-      if (!api) return;
-      const following = api.getAppState().userToFollow?.socketId;
-      api.updateScene({
-        appState: {
-          userToFollow:
-            following === peer.id
-              ? null
-              : { socketId: peer.id, username: peer.name },
-        },
-        // Following someone is not an edit; keep it out of undo history.
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-    },
-    [excalidrawAPI],
-  );
+  const toggleFollow = useCallback((peer: Peer) => {
+    const target = { socketId: peer.id, username: peer.name } as UserToFollow;
+    followIntentRef.current?.({
+      userToFollow: target,
+      action:
+        userToFollowRef.current?.socketId === peer.id ? "UNFOLLOW" : "FOLLOW",
+    });
+  }, []);
 
   return {
     peers,
-    followedUserId,
+    followedUserId: userToFollow?.socketId ?? null,
     toggleFollow,
     socketMeRef,
     socketRef,

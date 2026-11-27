@@ -28,6 +28,7 @@ import { UserAvatar as ProfileAvatar } from "../../components/UserAvatar";
 import type { UserIdentity } from "../../utils/identity";
 import { UIOptions, validateEmbeddableUrl } from "./shared";
 import type { Peer } from "./useEditorCollaboration";
+import type { UserToFollow } from "@excalidraw/excalidraw/types";
 
 type EditorViewProps = {
   id?: string;
@@ -132,6 +133,30 @@ const CollaboratorAvatar = ({
       </div>
     </div>
   );
+};
+
+// The newer Excalidraw renders follow mode from host-provided props: whom we
+// follow, and the frame and badge that say so.
+const followProps = (
+  peers: Peer[],
+  followedUserId: string | null,
+  onToggleFollow: (peer: Peer) => void,
+) => {
+  const followed = peers.find((peer) => peer.id === followedUserId);
+  if (!followed) return { userToFollow: null, viewportStatusFrame: null };
+  return {
+    userToFollow: {
+      socketId: followed.id,
+      username: followed.name,
+    } as UserToFollow,
+    viewportStatusFrame: {
+      border: followed.color,
+      label: {
+        label: `Following ${followed.name}`,
+        onClose: () => onToggleFollow(followed),
+      },
+    },
+  };
 };
 
 export const EditorView: React.FC<EditorViewProps> = ({
@@ -372,6 +397,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             )
           }
           onDuplicate={remapAnimationReferences}
+          {...followProps(peers, followedUserId, onToggleFollow)}
         >
           <AnimationSidebar />
           <MainMenu>

@@ -80,7 +80,9 @@ test.describe("Follow mode", () => {
       const followButton = follower.getByRole("button", { name: /^Follow / });
       await expect(followButton.locator(".grayscale")).toHaveCount(1);
       await followButton.click();
-      await expect(follower.locator(".follow-mode")).toBeVisible();
+      await expect(
+        follower.locator(".viewport-status-frame__border"),
+      ).toBeVisible();
       await expect(
         follower.getByRole("button", { name: /^Stop following / }),
       ).toHaveAttribute("aria-pressed", "true");
@@ -99,11 +101,15 @@ test.describe("Follow mode", () => {
       await expect
         .poll(async () => tracks(await viewport(follower), target))
         .toBe(true);
-      await expect(follower.locator(".follow-mode")).toBeVisible();
+      await expect(
+        follower.locator(".viewport-status-frame__border"),
+      ).toBeVisible();
 
       // Panning yourself ends the follow; the leader's moves no longer apply.
       await pan(follower, 0, 200);
-      await expect(follower.locator(".follow-mode")).toBeHidden();
+      await expect(
+        follower.locator(".viewport-status-frame__border"),
+      ).toBeHidden();
       await expect(followButton).toHaveAttribute("aria-pressed", "false");
       const detached = await viewport(follower);
       const before = await viewport(leader);
@@ -149,7 +155,9 @@ test.describe("Follow mode", () => {
       // Middle follows Leader, and Tail follows Middle.
       await middle.getByRole("button", { name: "Follow Leader" }).click();
       await tail.getByRole("button", { name: "Follow Middle" }).click();
-      await expect(tail.locator(".follow-mode")).toBeVisible();
+      await expect(
+        tail.locator(".viewport-status-frame__border"),
+      ).toBeVisible();
 
       // Only Leader pans; Middle and Tail both end up on Leader's view.
       await pan(leader, 500, 300);
