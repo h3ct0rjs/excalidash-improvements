@@ -3,6 +3,7 @@ import {
   LayoutGrid,
   Folder,
   Plus,
+  Minus,
   Archive,
   FolderOpen,
   Users,
@@ -15,6 +16,7 @@ import { Logo } from "./Logo";
 import { useAuth } from "../context/AuthContext";
 import { displayFontFamily } from "../utils/displayFont";
 import { SidebarItem } from "./sidebar/SidebarItem";
+import { CollectionDrawings } from "./sidebar/CollectionDrawings";
 import { SidebarFooter } from "./sidebar/SidebarFooter";
 import {
   SidebarContextMenu,
@@ -55,6 +57,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [collectionToShare, setCollectionToShare] = useState<string | null>(
     null,
   );
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const toggleExpanded = (id: string) =>
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   useEffect(() => {
     const handleClickOutside = () => setContextMenu(null);
     document.addEventListener("click", handleClickOutside);
@@ -198,58 +209,97 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
             {collections
               .filter((c) => c.name !== "Trash")
-              .map((collection) => (
-                <SidebarItem
-                  key={collection.id}
-                  id={collection.id}
-                  icon={
-                    selectedCollectionId === collection.id ? (
-                      <FolderOpen size={18} />
-                    ) : (
-                      <Folder size={18} />
-                    )
-                  }
-                  label={collection.name}
-                  isActive={selectedCollectionId === collection.id}
-                  onClick={() => onSelectCollection(collection.id)}
-                  onDoubleClick={() => {
-                    setEditingId(collection.id);
-                    setEditName(collection.name);
-                  }}
-                  onContextMenu={(e) => handleItemContextMenu(e, collection.id)}
-                  isEditing={editingId === collection.id}
-                  editValue={editName}
-                  onEditChange={setEditName}
-                  onEditCommit={handleEditCommit}
-                  onEditCancel={() => setEditingId(null)}
-                  onDrop={onDrop}
-                  extraAction={
-                    <div className="flex items-center gap-1">
-                      {/* Shared indicator — only for owned collections that have been shared */}
-                      {collection.isOwner !== false && collection.isShared && (
-                        <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400">
-                          {t("sidebar.shared")}
-                        </span>
-                      )}
-                      {/* Only show roles for collections shared with this user. */}
-                      {collection.isOwner === false && (
-                        <span
-                          className={clsx(
-                            "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold",
-                            collection.sharedRole === "edit"
-                              ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
-                              : "bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800",
-                          )}
+              .map((collection) => {
+                const isExpanded = expandedIds.has(collection.id);
+                const toggleLabel = t(
+                  isExpanded
+                    ? "sidebar.collapseCollection"
+                    : "sidebar.expandCollection",
+                );
+                return (
+                  <React.Fragment key={collection.id}>
+                    <SidebarItem
+                      id={collection.id}
+                      leadingAction={
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          aria-label={`${toggleLabel}: ${collection.name}`}
+                          title={toggleLabel}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleExpanded(collection.id);
+                          }}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          className="-ml-1.5 -mr-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-900 dark:text-neutral-500 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
                         >
-                          {collection.sharedRole === "edit"
-                            ? t("sidebar.editor")
-                            : t("sidebar.viewer")}
-                        </span>
-                      )}
-                    </div>
-                  }
-                />
-              ))}
+                          {isExpanded ? (
+                            <Minus size={13} strokeWidth={2.5} />
+                          ) : (
+                            <Plus size={13} strokeWidth={2.5} />
+                          )}
+                        </button>
+                      }
+                      icon={
+                        selectedCollectionId === collection.id ? (
+                          <FolderOpen size={18} />
+                        ) : (
+                          <Folder size={18} />
+                        )
+                      }
+                      label={collection.name}
+                      isActive={selectedCollectionId === collection.id}
+                      onClick={() => onSelectCollection(collection.id)}
+                      onDoubleClick={() => {
+                        setEditingId(collection.id);
+                        setEditName(collection.name);
+                      }}
+                      onContextMenu={(e) =>
+                        handleItemContextMenu(e, collection.id)
+                      }
+                      isEditing={editingId === collection.id}
+                      editValue={editName}
+                      onEditChange={setEditName}
+                      onEditCommit={handleEditCommit}
+                      onEditCancel={() => setEditingId(null)}
+                      onDrop={onDrop}
+                      extraAction={
+                        <div className="flex items-center gap-1">
+                          {/* Shared indicator — only for owned collections that have been shared */}
+                          {collection.isOwner !== false &&
+                            collection.isShared && (
+                              <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400">
+                                {t("sidebar.shared")}
+                              </span>
+                            )}
+                          {/* Only show roles for collections shared with this user. */}
+                          {collection.isOwner === false && (
+                            <span
+                              className={clsx(
+                                "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold",
+                                collection.sharedRole === "edit"
+                                  ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
+                                  : "bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800",
+                              )}
+                            >
+                              {collection.sharedRole === "edit"
+                                ? t("sidebar.editor")
+                                : t("sidebar.viewer")}
+                            </span>
+                          )}
+                        </div>
+                      }
+                    />
+                    {isExpanded && (
+                      <CollectionDrawings
+                        collectionId={collection.id}
+                        onShowAll={() => onSelectCollection(collection.id)}
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
           </div>
         </nav>
         <SidebarFooter

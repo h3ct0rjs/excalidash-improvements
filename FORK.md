@@ -12,6 +12,7 @@ Fork of [ZimengXiong/ExcaliDash](https://github.com/ZimengXiong/ExcaliDash) that
 | `frontend/src/pages/editor/EditorView.tsx`            | Renders `<AnimationSidebar />` and its trigger, passes `onDuplicate`, `userToFollow` and `viewportStatusFrame`; `excalidrawAPI` prop renamed to `onExcalidrawAPI` (API of the newer Excalidraw)    |
 | `frontend/src/pages/editor/useEditorCollaboration.ts` | Follow mode: the newer Excalidraw leaves `userToFollow` to the host, so the hook owns that state and reacts to follow intents; `zoomToFitBounds` takes `fit: "contain"` instead of `fitToViewport` |
 | `e2e/tests/`                                          | Selectors for the newer editor: tools are toggle buttons (`aria-pressed`), and the follow frame is `.viewport-status-frame__border`                                                                |
+| `frontend/src/components/Sidebar.tsx`, `sidebar/`     | Each collection has a +/− toggle that lists its drawings under it (`CollectionDrawings`), with links straight to the editor                                                                        |
 | `frontend/Dockerfile`                                 | Extra first stage that runs the build script                                                                                                                                                       |
 
 The backend is untouched: animation settings live in each element's `customData`, which the stock backend already stores.

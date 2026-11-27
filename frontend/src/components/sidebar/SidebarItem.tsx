@@ -11,6 +11,7 @@ interface SidebarItemProps {
   onDoubleClick?: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   extraAction?: React.ReactNode;
+  leadingAction?: React.ReactNode;
   isEditing?: boolean;
   editValue?: string;
   onEditChange?: (val: string) => void;
@@ -28,6 +29,7 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
   onDoubleClick,
   onContextMenu,
   extraAction,
+  leadingAction,
   isEditing,
   editValue,
   onEditChange,
@@ -80,6 +82,7 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
               : "text-slate-600 dark:text-neutral-400 border-transparent hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100",
           )}
         >
+          {leadingAction}
           <span
             className={clsx(
               isActive || isDragOver
