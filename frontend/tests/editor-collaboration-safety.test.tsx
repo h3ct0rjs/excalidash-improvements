@@ -623,9 +623,17 @@ describe("follow mode", () => {
       userState: "away",
     });
   });
-  // Excalidraw calls its follow target socketId; ours is the user id.
-  const follow = (h: any, userId: string) =>
-    h.setAppState({ userToFollow: { socketId: userId, username: userId } });
+  // Excalidraw calls its follow target socketId; ours is the user id. The
+  // host owns follow state, so following is an intent sent to its handler.
+  const follow = (h: any, userId: string) => {
+    const [[onUserFollow]] = h.editor.onUserFollow.mock.calls as any;
+    act(() => {
+      onUserFollow({
+        userToFollow: { socketId: userId, username: userId },
+        action: "FOLLOW",
+      });
+    });
+  };
   it("applies viewports only from the followed person in this drawing", async () => {
     const h = makeHarness();
     await mount(h.Harness);
@@ -705,17 +713,20 @@ describe("follow mode", () => {
     await mount(h.Harness);
     const socket = sockets[0];
     const userToFollow = { socketId: "user-b", username: "B" };
-    h.setAppState({ userToFollow });
+    const [[onUserFollow]] = h.editor.onUserFollow.mock.calls as any;
+    // Following tells peers whom we follow now.
+    act(() => onUserFollow({ userToFollow, action: "FOLLOW" }));
+    vi.advanceTimersByTime(50);
+    const announced = emitted(socket, "visible-bounds").length;
     // While following, our scrolls only mirror the leader; nothing is sent.
     const [[onScrollChange]] = h.editor.onScrollChange.mock.calls as any;
     onScrollChange();
     vi.advanceTimersByTime(50);
-    expect(emitted(socket, "visible-bounds")).toEqual([]);
+    expect(emitted(socket, "visible-bounds")).toHaveLength(announced);
     // Unfollowing tells peers where we are now, and that we follow nobody.
-    h.setAppState({ userToFollow: null });
-    const [[onUserFollow]] = h.editor.onUserFollow.mock.calls as any;
-    onUserFollow({ userToFollow, action: "UNFOLLOW" });
-    expect(emitted(socket, "visible-bounds")).toHaveLength(1);
+    act(() => onUserFollow({ userToFollow, action: "UNFOLLOW" }));
+    vi.advanceTimersByTime(50);
+    expect(emitted(socket, "visible-bounds")).toHaveLength(announced + 1);
   });
   it("jumps to a person's last known viewport when following them", async () => {
     const h = makeHarness();
@@ -777,6 +788,9 @@ describe("follow mode", () => {
       });
     // We follow B, who follows A, so B's own viewport is not what we show.
     follow(h, "user-b");
+    vi.advanceTimersByTime(50);
+    // Following announced itself to peers; nothing more may be sent below.
+    const announced = emitted(sockets[0], "visible-bounds").length;
     view("user-b", "user-a");
     expect(h.editor.updateScene).not.toHaveBeenCalled();
     // A leads the chain, so A's viewport is applied.
@@ -797,6 +811,6 @@ describe("follow mode", () => {
     const [[onScrollChange]] = h.editor.onScrollChange.mock.calls as any;
     onScrollChange();
     vi.advanceTimersByTime(50);
-    expect(emitted(sockets[0], "visible-bounds")).toEqual([]);
+    expect(emitted(sockets[0], "visible-bounds")).toHaveLength(announced);
   });
 });
