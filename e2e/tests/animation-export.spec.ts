@@ -1,0 +1,184 @@
+import { readFile } from "node:fs/promises";
+import { test, expect } from "@playwright/test";
+import { createDrawing, deleteDrawing } from "./helpers/api";
+
+/**
+ * Fork feature: animations can be exported as a GIF or a video, for tools
+ * that cannot play an animated SVG.
+ */
+
+const base = (id: string, type: string, x: number, y: number) => ({
+  id,
+  type,
+  x,
+  y,
+  width: 200,
+  height: 0,
+  angle: 0,
+  strokeColor: "#1971c2",
+  backgroundColor: "transparent",
+  fillStyle: "solid",
+  strokeWidth: 4,
+  strokeStyle: "solid",
+  roughness: 0,
+  opacity: 100,
+  groupIds: [],
+  frameId: null,
+  roundness: null,
+  seed: 1,
+  version: 1,
+  versionNonce: 1,
+  isDeleted: false,
+  boundElements: null,
+  updated: 1,
+  link: null,
+  locked: false,
+});
+
+const line = (id: string, y: number, animation: Record<string, unknown>) => ({
+  ...base(id, "arrow", 0, y),
+  points: [
+    [0, 0],
+    [200, 0],
+  ],
+  lastCommittedPoint: null,
+  startBinding: null,
+  endBinding: null,
+  startArrowhead: null,
+  endArrowhead: "arrow",
+  elbowed: false,
+  customData: { animation },
+});
+
+const animatedScene = () => [
+  line("flow", 0, {
+    type: "flow",
+    direction: "forward",
+    duration: 1000,
+    dashLength: 12,
+    gapLength: 8,
+  }),
+  line("draw", 60, {
+    type: "draw",
+    direction: "forward",
+    duration: 500,
+    dashLength: 12,
+    gapLength: 8,
+  }),
+];
+
+/** Splits a GIF into the compressed pixel data of each of its frames. */
+const readGifFrames = (bytes: Buffer) => {
+  expect(bytes.subarray(0, 6).toString("latin1")).toBe("GIF89a");
+  const tableSize = (flags: number) =>
+    flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0;
+  let offset = 13 + tableSize(bytes[10]);
+  const skipSubBlocks = () => {
+    const start = offset;
+    while (bytes[offset] !== 0) {
+      offset += bytes[offset] + 1;
+    }
+    offset += 1;
+    return bytes.subarray(start, offset).toString("base64");
+  };
+  const frames: string[] = [];
+  while (offset < bytes.length && bytes[offset] !== 0x3b) {
+    if (bytes[offset] === 0x21) {
+      offset += 2;
+      skipSubBlocks();
+    } else if (bytes[offset] === 0x2c) {
+      offset += 10 + tableSize(bytes[offset + 9]) + 1;
+      frames.push(skipSubBlocks());
+    } else {
+      throw new Error(`Unexpected GIF block at ${offset}`);
+    }
+  }
+  return frames;
+};
+
+test.describe("Animation export", () => {
+  test("exports an animated drawing as a GIF whose frames differ", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `AnimExport_${Date.now()}`,
+      elements: animatedScene(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      await page.getByRole("button", { name: "Export animation" }).click();
+      const dialog = page.getByRole("dialog", { name: "Export animation" });
+      await expect(
+        dialog.getByTestId("animation-export-preview").locator("svg"),
+      ).toBeVisible();
+      // cycles of 1 s and 0.5 s line up every second
+      await expect(dialog.getByLabel("Length (seconds)")).toHaveValue("1");
+      await expect(
+        dialog.getByTestId("animation-export-summary"),
+      ).toContainText("20 frames");
+      await dialog.getByLabel("Size").selectOption("1");
+      await dialog.getByLabel("Frames per second").selectOption("10");
+
+      const downloadPromise = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Export GIF" }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(/^AnimExport_\d+\.gif$/);
+
+      const frames = readGifFrames(await readFile((await download.path())!));
+      expect(frames).toHaveLength(10);
+      expect(new Set(frames).size).toBeGreaterThan(5);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("records a video", async ({ page, request }) => {
+    const drawing = await createDrawing(request, {
+      name: `AnimVideo_${Date.now()}`,
+      elements: animatedScene(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      await page.getByRole("button", { name: "Export animation" }).click();
+      const dialog = page.getByRole("dialog", { name: "Export animation" });
+      await dialog.getByLabel("Format").selectOption("video");
+      await dialog.getByLabel("Size").selectOption("1");
+      await dialog.getByLabel("Length (seconds)").fill("0.5");
+
+      const downloadPromise = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Export video" }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(
+        /^AnimVideo_\d+\.(mp4|webm)$/,
+      );
+      const bytes = await readFile((await download.path())!);
+      expect(bytes.length).toBeGreaterThan(1000);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("explains when there is nothing to export", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `AnimNone_${Date.now()}`,
+      elements: [{ ...base("box", "rectangle", 0, 0), height: 80 }],
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      await page.getByRole("button", { name: "Export animation" }).click();
+      const dialog = page.getByRole("dialog", { name: "Export animation" });
+      await expect(dialog.getByText("has no animations yet")).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Export GIF" }),
+      ).toBeDisabled();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+});

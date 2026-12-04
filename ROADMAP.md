@@ -14,6 +14,7 @@ Status: `planned` · `in progress` · `done`
 | 6   | Favorites and recents     | frontend + backend | M    | planned |
 | 7   | Nested collections        | frontend + backend | L    | planned |
 | 8   | Library search            | frontend (editor)  | S    | done    |
+| 9   | Animation export          | frontend           | M    | done    |
 
 The order is the suggested implementation order: frontend-only work first, since the cluster runs the upstream backend image. Items 6 and 7 need a schema change, which means building and publishing a backend image from this fork as well.
 
@@ -77,3 +78,12 @@ The editor's library search only matched an item's `name`, so items without one 
 
 - [x] Search also matches the text written inside an item (patch to the vendored editor)
 - Icons with neither a name nor text can be named in the editor already: select them, open the library menu, **Rename or publish**, then **Save name(s) and exit**
+
+## 9. Animation export (GIF and video)
+
+Google Slides and most office tools do not play an animated SVG, so the animations could not leave the editor in a usable form.
+
+- [x] **Export animation** button in the editor header: GIF, or a video (MP4 where the browser can record it, otherwise WebM)
+- [x] Size, frame rate and length options; the length defaults to the shortest clip that repeats without a jump
+- [ ] Transparent background for GIF
+- [ ] Encode video faster than real time (WebCodecs) instead of recording it

@@ -14,6 +14,7 @@ import {
   ChevronUp,
   CloudOff,
   Download,
+  Film,
   History,
   Loader2,
   Share2,
@@ -64,6 +65,7 @@ type EditorViewProps = {
   ) => void;
   onCanvasDropCapture: (event: React.DragEvent<HTMLDivElement>) => void;
   onExportClick: () => void;
+  onAnimationExportClick: () => void;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -189,6 +191,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onCanvasChange,
   onCanvasDropCapture,
   onExportClick,
+  onAnimationExportClick,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -315,6 +318,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
           title="Export drawing"
         >
           <Download size={20} />
+        </button>
+        <button
+          onClick={onAnimationExportClick}
+          className="ui-toolbar-button"
+          title="Export animation (GIF or video)"
+          aria-label="Export animation"
+        >
+          <Film size={20} />
         </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
         <div className="flex items-center">

@@ -12,6 +12,7 @@ import { useEditorAutoHide } from "./editor/useEditorAutoHide";
 import { useEditorIdentity } from "./editor/useEditorIdentity";
 import { EditorDialogs } from "./editor/EditorDialogs";
 import { EditorView } from "./editor/EditorView";
+import { AnimationExportDialog } from "./editor/animation-export/AnimationExportDialog";
 import { useLibraryImportFromUrl } from "./editor/useLibraryImportFromUrl";
 import { useEditorSnapshotGuards } from "./editor/useEditorSnapshotGuards";
 import { useEditorSceneLoader } from "./editor/useEditorSceneLoader";
@@ -69,6 +70,7 @@ const ExcalidrawEditor: React.FC = () => {
   );
   const [gridStep, setGridStep] = usePreference("gridStep", DEFAULT_GRID_STEP);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isAnimationExportOpen, setIsAnimationExportOpen] = useState(false);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const shareButtonRef = useRef<HTMLButtonElement>(null);
   const [historyPreview, setHistoryPreview] =
@@ -370,6 +372,16 @@ const ExcalidrawEditor: React.FC = () => {
     setNewName,
   });
 
+  const getAnimationExportScene = useCallback(() => {
+    const editor = excalidrawAPI.current;
+    if (!editor) return null;
+    return {
+      elements: editor.getSceneElements(),
+      appState: editor.getAppState(),
+      files: editor.getFiles() || {},
+    };
+  }, []);
+
   return (
     <>
       <EditorView
@@ -402,6 +414,7 @@ const ExcalidrawEditor: React.FC = () => {
         onCanvasChange={handleSceneChange}
         onCanvasDropCapture={handleCanvasDropCapture}
         onExportClick={handleExportClick}
+        onAnimationExportClick={() => setIsAnimationExportOpen(true)}
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate("/")}
         onNewNameChange={setNewName}
@@ -419,6 +432,13 @@ const ExcalidrawEditor: React.FC = () => {
         onHistoryOpen={() => setIsHistoryOpen(true)}
         onToggleAutoHide={handleToggleAutoHide}
         onToggleTheme={toggleTheme}
+      />
+      <AnimationExportDialog
+        isOpen={isAnimationExportOpen}
+        name={drawingName}
+        darkByDefault={theme === "dark"}
+        getScene={getAnimationExportScene}
+        onClose={() => setIsAnimationExportOpen(false)}
       />
       <EditorDialogs
         drawingId={id}
