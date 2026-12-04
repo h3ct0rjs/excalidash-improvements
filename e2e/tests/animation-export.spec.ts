@@ -67,7 +67,7 @@ const animatedScene = () => [
   }),
 ];
 
-/** Splits a GIF into the compressed pixel data of each of its frames. */
+/** Splits a GIF into the colour table and pixel data of each of its frames. */
 const readGifFrames = (bytes: Buffer) => {
   expect(bytes.subarray(0, 6).toString("latin1")).toBe("GIF89a");
   const tableSize = (flags: number) =>
@@ -87,8 +87,11 @@ const readGifFrames = (bytes: Buffer) => {
       offset += 2;
       skipSubBlocks();
     } else if (bytes[offset] === 0x2c) {
-      offset += 10 + tableSize(bytes[offset + 9]) + 1;
-      frames.push(skipSubBlocks());
+      // a frame is its own colour table plus the pixels indexing into it
+      const tableEnd = offset + 10 + tableSize(bytes[offset + 9]);
+      const table = bytes.subarray(offset + 10, tableEnd).toString("base64");
+      offset = tableEnd + 1;
+      frames.push(table + skipSubBlocks());
     } else {
       throw new Error(`Unexpected GIF block at ${offset}`);
     }
@@ -154,6 +157,60 @@ test.describe("Animation export", () => {
       );
       const bytes = await readFile((await download.path())!);
       expect(bytes.length).toBeGreaterThan(1000);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("animates a group as one from the Animate panel and exports it", async ({
+    page,
+    request,
+  }) => {
+    const shape = (id: string, x: number) => ({
+      ...base(id, "rectangle", x, 0),
+      height: 80,
+      width: 80,
+      backgroundColor: "#ffec99",
+      groupIds: ["group-1"],
+    });
+    const drawing = await createDrawing(request, {
+      name: `AnimGroup_${Date.now()}`,
+      elements: [shape("left", 0), shape("right", 120)],
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      await page.locator(".animation-sidebar-trigger").click();
+      const panel = page.locator(".animation-sidebar");
+      const group = panel.locator('[data-shape-key="group-1"]');
+      await expect(group).toContainText("Group 1 · 2 elements");
+      await group.getByRole("combobox").selectOption("pulse");
+      await expect(group.getByLabel("Duration (ms)")).toHaveValue("1500");
+
+      // both members carry the animation, so they move as one
+      const animated = await page.evaluate(() =>
+        (window as any).__EXCALIDASH_EXCALIDRAW_API__
+          .getSceneElements()
+          .map((element: any) => element.customData?.shapeAnimation?.type),
+      );
+      expect(animated).toEqual(["pulse", "pulse"]);
+
+      await panel.getByRole("button", { name: "Export GIF / video" }).click();
+      const dialog = page.getByRole("dialog", { name: "Export animation" });
+      await expect(dialog.getByLabel("Length (seconds)")).toHaveValue("1.5");
+      await expect(
+        dialog.getByTestId("animation-export-preview").locator("animate"),
+      ).toHaveCount(2);
+      await dialog.getByLabel("Size").selectOption("1");
+      await dialog.getByLabel("Frames per second").selectOption("10");
+
+      const downloadPromise = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Export GIF" }).click();
+      const frames = readGifFrames(
+        await readFile((await (await downloadPromise).path())!),
+      );
+      expect(frames).toHaveLength(15);
+      // a pulse is symmetric, so half of its frames repeat
+      expect(new Set(frames).size).toBeGreaterThan(5);
     } finally {
       await deleteDrawing(request, drawing.id);
     }

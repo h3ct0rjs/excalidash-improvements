@@ -15,6 +15,7 @@ Status: `planned` · `in progress` · `done`
 | 7   | Nested collections        | frontend + backend | L    | planned |
 | 8   | Library search            | frontend (editor)  | S    | done    |
 | 9   | Animation export          | frontend           | M    | done    |
+| 10  | Group and shape animation | frontend (editor)  | M    | done    |
 
 The order is the suggested implementation order: frontend-only work first, since the cluster runs the upstream backend image. Items 6 and 7 need a schema change, which means building and publishing a backend image from this fork as well.
 
@@ -84,6 +85,15 @@ The editor's library search only matched an item's `name`, so items without one 
 Google Slides and most office tools do not play an animated SVG, so the animations could not leave the editor in a usable form.
 
 - [x] **Export animation** button in the editor header: GIF, or a video (MP4 where the browser can record it, otherwise WebM)
+- [x] Also reachable from the Animate panel and its preview dialog (**Export GIF / video**)
 - [x] Size, frame rate and length options; the length defaults to the shortest clip that repeats without a jump
 - [ ] Transparent background for GIF
 - [ ] Encode video faster than real time (WebCodecs) instead of recording it
+
+## 10. Group and shape animation
+
+The Animate panel only knew lines and arrows, so an icon or a box made of several shapes could not be animated.
+
+- [x] Every group is one item in the panel; **Pulse** or **Fade in** is written to all its members so it moves as one
+- [x] A single shape can be animated once it is selected
+- [ ] More effects (move along a line as a group, scale, staggered fade in)

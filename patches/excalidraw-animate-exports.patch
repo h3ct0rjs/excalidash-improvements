@@ -11,6 +11,673 @@ index c451840..4ea3186 100644
 +// to this index, so the fork's label modules must be exported from it
 +export * from "./curvedLabel";
 +export * from "./labelOffset";
+diff --git a/packages/excalidraw/animation/AnimationMenu.scss b/packages/excalidraw/animation/AnimationMenu.scss
+index c663895..a53f2b8 100644
+--- a/packages/excalidraw/animation/AnimationMenu.scss
++++ b/packages/excalidraw/animation/AnimationMenu.scss
+@@ -259,8 +259,21 @@
+     color: var(--color-gray-60, gray);
+   }
+ 
++  .animation-menu__shapes {
++    display: flex;
++    flex-direction: column;
++    gap: 0.5rem;
++    min-height: 0;
++  }
++
++  .animation-menu__list--shapes {
++    flex: 0 1 auto;
++    max-height: 14rem;
++  }
++
+   .animation-menu__footer {
+     display: flex;
++    gap: 0.5rem;
+ 
+     > button {
+       flex: 1;
+diff --git a/packages/excalidraw/animation/AnimationMenu.tsx b/packages/excalidraw/animation/AnimationMenu.tsx
+index 7141bf5..e9512ec 100644
+--- a/packages/excalidraw/animation/AnimationMenu.tsx
++++ b/packages/excalidraw/animation/AnimationMenu.tsx
+@@ -34,6 +34,8 @@ import {
+ import { useUIAppState } from "../context/ui-appState";
+ 
+ import { AnimationPreviewDialog } from "./AnimationPreviewDialog";
++import { ShapeAnimationList } from "./ShapeAnimationList";
++import { requestMediaExport } from "./mediaExport";
+ import { createAnimationDot, getAnimationDots, getTravelStart } from "./dot";
+ import { DIRECTION_LABELS, STRINGS, TYPE_LABELS } from "./strings";
+ import {
+@@ -683,6 +685,8 @@ export const AnimationMenu = () => {
+         </div>
+       )}
+ 
++      <ShapeAnimationList />
++
+       <div className="animation-menu__footer">
+         <button
+           type="button"
+@@ -692,6 +696,14 @@ export const AnimationMenu = () => {
+         >
+           {STRINGS.preview}
+         </button>
++        <button
++          type="button"
++          className="animation-menu__secondary"
++          disabled={!elements.length}
++          onClick={requestMediaExport}
++        >
++          {STRINGS.exportMedia}
++        </button>
+       </div>
+ 
+       {isPreviewOpen && (
+diff --git a/packages/excalidraw/animation/AnimationPreviewDialog.tsx b/packages/excalidraw/animation/AnimationPreviewDialog.tsx
+index 53e16fa..9efaafd 100644
+--- a/packages/excalidraw/animation/AnimationPreviewDialog.tsx
++++ b/packages/excalidraw/animation/AnimationPreviewDialog.tsx
+@@ -14,6 +14,7 @@ import { fileSave } from "../data/filesystem";
+ import { exportToSvg } from "../scene/export";
+ 
+ import { HOVER_REVEAL_MODES, applyHoverReveal } from "./hoverReveal";
++import { requestMediaExport } from "./mediaExport";
+ import { optimizeSvg } from "./optimize";
+ import { HOVER_REVEAL_LABELS, STRINGS } from "./strings";
+ 
+@@ -198,6 +199,17 @@ export const AnimationPreviewDialog = ({
+           >
+             {copied ? STRINGS.copied : STRINGS.copy}
+           </button>
++          <button
++            type="button"
++            className="animation-menu__secondary"
++            disabled={!svg}
++            onClick={() => {
++              onClose();
++              requestMediaExport();
++            }}
++          >
++            {STRINGS.exportMedia}
++          </button>
+           <button
+             type="button"
+             className="animation-menu__primary"
+diff --git a/packages/excalidraw/animation/ShapeAnimationList.tsx b/packages/excalidraw/animation/ShapeAnimationList.tsx
+new file mode 100644
+index 0000000..b356537
+--- /dev/null
++++ b/packages/excalidraw/animation/ShapeAnimationList.tsx
+@@ -0,0 +1,182 @@
++import clsx from "clsx";
++import { useEffect, useMemo, useState } from "react";
++
++import {
++  CaptureUpdateAction,
++  getCommonBounds,
++  newElementWith,
++} from "@excalidraw/element";
++
++import {
++  useApp,
++  useExcalidrawElements,
++  useExcalidrawSetAppState,
++} from "../components/App";
++import { useUIAppState } from "../context/ui-appState";
++
++import { isAnimationDotCandidate } from "./dot";
++import {
++  SHAPE_ANIMATION_DURATION,
++  SHAPE_ANIMATION_TYPES,
++  getDefaultShapeAnimation,
++  getShapeItems,
++  withShapeAnimation,
++} from "./shapeAnimation";
++import { SHAPE_TYPE_LABELS, STRINGS } from "./strings";
++
++import type {
++  ShapeAnimation,
++  ShapeAnimationType,
++  ShapeItem,
++} from "./shapeAnimation";
++
++const DurationField = ({
++  value,
++  onCommit,
++}: {
++  value: number;
++  onCommit: (value: number) => void;
++}) => {
++  // commit on blur/enter only, so typing doesn't flood the undo history
++  const [draft, setDraft] = useState(String(value));
++  useEffect(() => setDraft(String(value)), [value]);
++  const commit = () => {
++    const next = Number(draft);
++    if (draft.trim() === "" || !Number.isFinite(next) || next === value) {
++      setDraft(String(value));
++      return;
++    }
++    onCommit(
++      Math.min(
++        SHAPE_ANIMATION_DURATION.max,
++        Math.max(SHAPE_ANIMATION_DURATION.min, next),
++      ),
++    );
++  };
++  return (
++    <label className="animation-menu__field">
++      <span>{STRINGS.duration}</span>
++      <input
++        type="number"
++        {...SHAPE_ANIMATION_DURATION}
++        value={draft}
++        onChange={(event) => setDraft(event.target.value)}
++        onBlur={commit}
++        onKeyDown={(event) => event.key === "Enter" && commit()}
++      />
++    </label>
++  );
++};
++
++/** groups and shapes that can be animated as a whole */
++export const ShapeAnimationList = () => {
++  const app = useApp();
++  const setAppState = useExcalidrawSetAppState();
++  const elements = useExcalidrawElements();
++  const { selectedElementIds } = useUIAppState();
++
++  const items = useMemo(
++    () => getShapeItems(elements, selectedElementIds, isAnimationDotCandidate),
++    [elements, selectedElementIds],
++  );
++
++  const update = (item: ShapeItem, animation: ShapeAnimation | null) => {
++    const ids = new Set(item.members.map((member) => member.id));
++    app.api.updateScene({
++      elements: app.scene.getElementsIncludingDeleted().map((element) =>
++        ids.has(element.id)
++          ? newElementWith(element, {
++              customData: withShapeAnimation(element, animation),
++            })
++          : element,
++      ),
++      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
++    });
++  };
++
++  const focus = (item: ShapeItem) => {
++    setAppState({
++      selectedElementIds: Object.fromEntries(
++        item.members.map((member) => [member.id, true as const]),
++      ),
++      selectedGroupIds: item.isGroup ? { [item.key]: true } : {},
++    });
++    app.viewport.setViewport({
++      target: getCommonBounds(item.members),
++      fit: "scale-down",
++      animation: { duration: 300 },
++      offsets: { ui: true },
++    });
++  };
++
++  return (
++    <div className="animation-menu__shapes">
++      <div className="animation-menu__summary">{STRINGS.shapesTitle}</div>
++      {items.length ? (
++        <ul className="animation-menu__list animation-menu__list--shapes">
++          {items.map((item) => (
++            <li
++              key={item.key}
++              data-shape-key={item.key}
++              className={clsx("animation-menu__item", {
++                "animation-menu__item--selected": item.selected,
++                "animation-menu__item--animated": !!item.animation,
++              })}
++            >
++              <div className="animation-menu__item-header">
++                <button
++                  type="button"
++                  className="animation-menu__item-label"
++                  title={STRINGS.focus}
++                  onClick={() => focus(item)}
++                >
++                  <span
++                    className="animation-menu__swatch"
++                    style={{ backgroundColor: item.members[0].strokeColor }}
++                  />
++                  <span className="animation-menu__item-text">
++                    {item.label}
++                    {item.isGroup
++                      ? ` · ${STRINGS.groupSize(item.members.length)}`
++                      : ""}
++                  </span>
++                </button>
++                <select
++                  aria-label={`${STRINGS.animation}: ${item.label}`}
++                  value={item.animation?.type ?? "none"}
++                  onChange={(event) => {
++                    const type = event.target.value as
++                      | ShapeAnimationType
++                      | "none";
++                    update(
++                      item,
++                      type === "none" ? null : getDefaultShapeAnimation(type),
++                    );
++                  }}
++                >
++                  {(["none", ...SHAPE_ANIMATION_TYPES] as const).map((type) => (
++                    <option key={type} value={type}>
++                      {SHAPE_TYPE_LABELS[type]}
++                    </option>
++                  ))}
++                </select>
++              </div>
++              {item.animation && (
++                <div className="animation-menu__item-controls">
++                  <DurationField
++                    value={item.animation.duration}
++                    onCommit={(duration) =>
++                      update(item, { ...item.animation!, duration })
++                    }
++                  />
++                </div>
++              )}
++            </li>
++          ))}
++        </ul>
++      ) : (
++        <div className="animation-menu__hint">{STRINGS.shapesEmpty}</div>
++      )}
++    </div>
++  );
++};
+diff --git a/packages/excalidraw/animation/mediaExport.ts b/packages/excalidraw/animation/mediaExport.ts
+new file mode 100644
+index 0000000..b5ff5bd
+--- /dev/null
++++ b/packages/excalidraw/animation/mediaExport.ts
+@@ -0,0 +1,9 @@
++/**
++ * [excalidash-improvements] the host application renders GIF and video; the
++ * editor only asks for its export dialog.
++ */
++export const MEDIA_EXPORT_EVENT = "excalidraw-animate:export-media";
++
++export const requestMediaExport = () => {
++  window.dispatchEvent(new CustomEvent(MEDIA_EXPORT_EVENT));
++};
+diff --git a/packages/excalidraw/animation/shapeAnimation.test.ts b/packages/excalidraw/animation/shapeAnimation.test.ts
+new file mode 100644
+index 0000000..d877063
+--- /dev/null
++++ b/packages/excalidraw/animation/shapeAnimation.test.ts
+@@ -0,0 +1,123 @@
++import {
++  applyShapeAnimation,
++  getShapeAnimation,
++  getShapeItems,
++  withShapeAnimation,
++} from "./shapeAnimation";
++
++import type { ExcalidrawElement } from "@excalidraw/element/types";
++
++const el = (id: string, props: Record<string, unknown> = {}) =>
++  ({
++    id,
++    type: "rectangle",
++    isDeleted: false,
++    groupIds: [],
++    strokeColor: "#000",
++    ...props,
++  } as unknown as ExcalidrawElement);
++
++const noDots = () => false;
++
++describe("shape animation", () => {
++  it("validates the stored config", () => {
++    expect(getShapeAnimation(el("a"))).toBeNull();
++    expect(
++      getShapeAnimation(
++        el("a", { customData: { shapeAnimation: { type: "spin" } } }),
++      ),
++    ).toBeNull();
++    expect(
++      getShapeAnimation(
++        el("a", {
++          customData: { shapeAnimation: { type: "pulse", duration: 5 } },
++        }),
++      ),
++    ).toEqual({ type: "pulse", duration: 100 });
++  });
++
++  it("writes and clears the config without touching other custom data", () => {
++    const element = el("a", { customData: { keep: 1 } });
++    const animated = withShapeAnimation(element, {
++      type: "appear",
++      duration: 900,
++    });
++    expect(animated).toEqual({
++      keep: 1,
++      shapeAnimation: { type: "appear", duration: 900 },
++    });
++    expect(withShapeAnimation(el("a", { customData: animated }), null)).toEqual(
++      { keep: 1 },
++    );
++  });
++
++  it("lists a group as one item and single shapes only when relevant", () => {
++    const elements = [
++      el("box", { groupIds: ["inner", "g1"] }),
++      el("label", { type: "text", text: "Load\nbalancer", groupIds: ["g1"] }),
++      el("lone"),
++      el("picked"),
++      el("pickedText", { type: "text", text: "Queue", containerId: "picked" }),
++      el("glow", {
++        customData: { shapeAnimation: { type: "pulse", duration: 800 } },
++      }),
++      el("wire", { type: "arrow" }),
++      el("dot", { groupIds: ["g1"] }),
++      el("gone", { groupIds: ["g1"], isDeleted: true }),
++    ];
++    const items = getShapeItems(
++      elements,
++      { pickedText: true },
++      (element) => element.id === "dot",
++    );
++    expect(
++      items.map((item) => [
++        item.key,
++        item.label,
++        item.members.map((m) => m.id),
++      ]),
++    ).toEqual([
++      ["g1", "Load balancer", ["box", "label"]],
++      ["picked", "Queue", ["picked", "pickedText"]],
++      ["glow", "Rectangle", ["glow"]],
++    ]);
++    expect(items.map((item) => item.selected)).toEqual([false, true, false]);
++    expect(items[2].animation).toEqual({ type: "pulse", duration: 800 });
++  });
++
++  it("reads a group's animation from whichever member has it", () => {
++    const [item] = getShapeItems(
++      [
++        el("a", { groupIds: ["g"] }),
++        el("b", {
++          groupIds: ["g"],
++          customData: { shapeAnimation: { type: "appear", duration: 2000 } },
++        }),
++      ],
++      {},
++      noDots,
++    );
++    expect(item.label).toBe("Group 1");
++    expect(item.animation?.type).toBe("appear");
++  });
++
++  it("animates the rendered node from its own opacity", () => {
++    const node = document.createElementNS("http://www.w3.org/2000/svg", "g");
++    node.setAttribute("opacity", "0.5");
++    applyShapeAnimation(
++      node,
++      el("a", {
++        customData: { shapeAnimation: { type: "pulse", duration: 1200 } },
++      }),
++    );
++    const animate = node.querySelector("animate")!;
++    expect(animate.getAttribute("attributeName")).toBe("opacity");
++    expect(animate.getAttribute("values")).toBe("0.5;0.125;0.5");
++    expect(animate.getAttribute("dur")).toBe("1200ms");
++    expect(animate.getAttribute("repeatCount")).toBe("indefinite");
++
++    const plain = document.createElementNS("http://www.w3.org/2000/svg", "g");
++    applyShapeAnimation(plain, el("b"));
++    expect(plain.children).toHaveLength(0);
++  });
++});
+diff --git a/packages/excalidraw/animation/shapeAnimation.ts b/packages/excalidraw/animation/shapeAnimation.ts
+new file mode 100644
+index 0000000..39c7b27
+--- /dev/null
++++ b/packages/excalidraw/animation/shapeAnimation.ts
+@@ -0,0 +1,205 @@
++import { isArrowElement, isLineElement } from "@excalidraw/element";
++
++import type { ExcalidrawElement } from "@excalidraw/element/types";
++
++/**
++ * [excalidash-improvements] animations for whole shapes and groups. Every
++ * member of a group carries the same config, so the group reads as one unit
++ * in the exported SVG without changing how elements are rendered.
++ */
++export const SHAPE_ANIMATION_CUSTOM_DATA_KEY = "shapeAnimation";
++
++export const SHAPE_ANIMATION_TYPES = ["pulse", "appear"] as const;
++export type ShapeAnimationType = typeof SHAPE_ANIMATION_TYPES[number];
++
++export type ShapeAnimation = {
++  type: ShapeAnimationType;
++  /** duration of one cycle in ms */
++  duration: number;
++};
++
++export const SHAPE_ANIMATION_DURATION = { min: 100, max: 20000, step: 100 };
++
++const DEFAULT_DURATION: Record<ShapeAnimationType, number> = {
++  pulse: 1500,
++  appear: 2000,
++};
++
++export const getDefaultShapeAnimation = (
++  type: ShapeAnimationType,
++): ShapeAnimation => ({ type, duration: DEFAULT_DURATION[type] });
++
++export const getShapeAnimation = (
++  element: ExcalidrawElement,
++): ShapeAnimation | null => {
++  const raw = element.customData?.[SHAPE_ANIMATION_CUSTOM_DATA_KEY];
++  if (!raw || typeof raw !== "object") {
++    return null;
++  }
++  if (!SHAPE_ANIMATION_TYPES.includes(raw.type)) {
++    return null;
++  }
++  const duration = Number(raw.duration);
++  return {
++    type: raw.type,
++    duration: Number.isFinite(duration)
++      ? Math.min(
++          SHAPE_ANIMATION_DURATION.max,
++          Math.max(SHAPE_ANIMATION_DURATION.min, duration),
++        )
++      : DEFAULT_DURATION[raw.type as ShapeAnimationType],
++  };
++};
++
++export const withShapeAnimation = (
++  element: ExcalidrawElement,
++  animation: ShapeAnimation | null,
++): NonNullable<ExcalidrawElement["customData"]> => {
++  const { [SHAPE_ANIMATION_CUSTOM_DATA_KEY]: _, ...rest } =
++    element.customData ?? {};
++  return animation
++    ? { ...rest, [SHAPE_ANIMATION_CUSTOM_DATA_KEY]: animation }
++    : rest;
++};
++
++const SVG_NS = "http://www.w3.org/2000/svg";
++
++const num = (value: number) => String(Math.round(value * 1000) / 1000);
++
++/** Adds the element's shape animation, if any, to its rendered node. */
++export const applyShapeAnimation = (
++  node: SVGElement,
++  element: ExcalidrawElement,
++) => {
++  const animation = getShapeAnimation(element);
++  if (!animation || node.tagName === "clipPath") {
++    return;
++  }
++  // the animation replaces the attribute, so it has to scale from it
++  const base = Number.parseFloat(node.getAttribute("opacity") ?? "1");
++  const opacity = Number.isFinite(base) ? base : 1;
++  const animate = node.ownerDocument.createElementNS(SVG_NS, "animate");
++  const attributes: Record<string, string> =
++    animation.type === "pulse"
++      ? {
++          values: [1, 0.25, 1].map((v) => num(v * opacity)).join(";"),
++          keyTimes: "0;0.5;1",
++          calcMode: "spline",
++          keySplines: "0.4 0 0.6 1;0.4 0 0.6 1",
++        }
++      : {
++          values: [0, 1, 1].map((v) => num(v * opacity)).join(";"),
++          keyTimes: "0;0.4;1",
++          calcMode: "linear",
++        };
++  for (const [key, value] of Object.entries({
++    attributeName: "opacity",
++    ...attributes,
++    dur: `${animation.duration}ms`,
++    repeatCount: "indefinite",
++  })) {
++    animate.setAttribute(key, value);
++  }
++  node.appendChild(animate);
++};
++
++export type ShapeItem = {
++  /** outermost group id, or the element id for a shape on its own */
++  key: string;
++  isGroup: boolean;
++  /** every element the animation is written to */
++  members: ExcalidrawElement[];
++  label: string;
++  animation: ShapeAnimation | null;
++  selected: boolean;
++};
++
++const LABEL_MAX_LENGTH = 32;
++
++const getText = (element: ExcalidrawElement) =>
++  element.type === "text"
++    ? (element as ExcalidrawElement & { text: string }).text
++        .replace(/\s+/g, " ")
++        .trim()
++    : "";
++
++const shorten = (text: string) =>
++  text.length > LABEL_MAX_LENGTH ? `${text.slice(0, LABEL_MAX_LENGTH)}…` : text;
++
++/**
++ * What the panel lists besides lines: every group as one item, and shapes on
++ * their own once they are selected or animated (listing all of them would
++ * bury the rest). Moving dots belong to their line and are left out.
++ */
++export const getShapeItems = (
++  elements: readonly ExcalidrawElement[],
++  selectedElementIds: Readonly<Record<string, boolean>>,
++  isDot: (element: ExcalidrawElement) => boolean,
++): ShapeItem[] => {
++  const groups = new Map<string, ExcalidrawElement[]>();
++  const boundText = new Map<string, ExcalidrawElement[]>();
++  const singles: ExcalidrawElement[] = [];
++
++  for (const element of elements) {
++    if (element.isDeleted || isDot(element)) {
++      continue;
++    }
++    if (element.type === "frame" || element.type === "magicframe") {
++      continue;
++    }
++    const groupId = element.groupIds[element.groupIds.length - 1];
++    if (groupId) {
++      groups.set(groupId, [...(groups.get(groupId) ?? []), element]);
++      continue;
++    }
++    const containerId =
++      element.type === "text"
++        ? (element as ExcalidrawElement & { containerId: string | null })
++            .containerId
++        : null;
++    if (containerId) {
++      boundText.set(containerId, [
++        ...(boundText.get(containerId) ?? []),
++        element,
++      ]);
++    } else if (!isArrowElement(element) && !isLineElement(element)) {
++      singles.push(element);
++    }
++  }
++
++  const items: ShapeItem[] = [];
++  let groupNumber = 0;
++  for (const [key, members] of groups) {
++    groupNumber++;
++    const text = members.map(getText).find(Boolean);
++    items.push({
++      key,
++      isGroup: true,
++      members,
++      label: text ? shorten(text) : `Group ${groupNumber}`,
++      animation:
++        members.map(getShapeAnimation).find((animation) => animation) ?? null,
++      selected: members.some((member) => selectedElementIds[member.id]),
++    });
++  }
++  for (const element of singles) {
++    const members = [element, ...(boundText.get(element.id) ?? [])];
++    const animation = getShapeAnimation(element);
++    const selected = members.some((member) => selectedElementIds[member.id]);
++    if (!animation && !selected) {
++      continue;
++    }
++    const text = members.map(getText).find(Boolean);
++    items.push({
++      key: element.id,
++      isGroup: false,
++      members,
++      label: text
++        ? shorten(text)
++        : element.type.charAt(0).toUpperCase() + element.type.slice(1),
++      animation,
++      selected,
++    });
++  }
++  return items;
++};
+diff --git a/packages/excalidraw/animation/strings.ts b/packages/excalidraw/animation/strings.ts
+index b87a062..77d0e38 100644
+--- a/packages/excalidraw/animation/strings.ts
++++ b/packages/excalidraw/animation/strings.ts
+@@ -1,4 +1,5 @@
+ import type { HoverRevealMode } from "./hoverReveal";
++import type { ShapeAnimationType } from "./shapeAnimation";
+ import type { ElementAnimationDirection, ElementAnimationType } from "./types";
+ 
+ // kept out of the upstream locale files to avoid merge conflicts
+@@ -48,6 +49,10 @@ export const STRINGS = {
+   moreOptions: "More options",
+   labelSides: { above: "Above", on: "On line", below: "Below" },
+   labelFollowsPath: "Follow curve",
++  shapesTitle: "Shapes and groups",
++  shapesEmpty: "Group shapes to animate them as one, or select a single shape.",
++  groupSize: (count: number) => `${count} elements`,
++  exportMedia: "Export GIF / video",
+   summary: (total: number, animated: number) =>
+     `${total} line${total === 1 ? "" : "s"} · ${animated} animated`,
+ } as const;
+@@ -71,3 +76,9 @@ export const DIRECTION_LABELS: Record<ElementAnimationDirection, string> = {
+   reverse: "Reverse ←",
+   alternate: "Alternate ↔",
+ };
++
++export const SHAPE_TYPE_LABELS: Record<ShapeAnimationType | "none", string> = {
++  none: "None",
++  pulse: "Pulse",
++  appear: "Fade in",
++};
 diff --git a/packages/excalidraw/components/LibraryMenuItems.tsx b/packages/excalidraw/components/LibraryMenuItems.tsx
 index e619342..81bfb5b 100644
 --- a/packages/excalidraw/components/LibraryMenuItems.tsx
@@ -62,3 +729,23 @@ index 217c4e7..596b9c6 100644
 +  AnimationSidebarTrigger,
 +} from "./animation/AnimationSidebar";
 +export { remapAnimationReferences } from "./animation/dot";
+diff --git a/packages/excalidraw/renderer/staticSvgScene.ts b/packages/excalidraw/renderer/staticSvgScene.ts
+index a8876fd..3380de5 100644
+--- a/packages/excalidraw/renderer/staticSvgScene.ts
++++ b/packages/excalidraw/renderer/staticSvgScene.ts
+@@ -60,6 +60,7 @@ import type {
+ // [excalidraw-animate] hook
+ 
+ import { markTextNode } from "../animation/hoverReveal";
++import { applyShapeAnimation } from "../animation/shapeAnimation";
+ import {
+   applyAnimationDotMotion,
+   applyElementAnimation,
+@@ -154,6 +155,7 @@ const renderElementToSvg = (
+     if (isTestEnv()) {
+       node.setAttribute("data-id", element.id);
+     }
++    applyShapeAnimation(node, element);
+     root.appendChild(node);
+   };
+ 

@@ -372,6 +372,14 @@ const ExcalidrawEditor: React.FC = () => {
     setNewName,
   });
 
+  // the editor's own animation panel asks for the GIF / video export
+  useEffect(() => {
+    const open = () => setIsAnimationExportOpen(true);
+    window.addEventListener("excalidraw-animate:export-media", open);
+    return () =>
+      window.removeEventListener("excalidraw-animate:export-media", open);
+  }, []);
+
   const getAnimationExportScene = useCallback(() => {
     const editor = excalidrawAPI.current;
     if (!editor) return null;
