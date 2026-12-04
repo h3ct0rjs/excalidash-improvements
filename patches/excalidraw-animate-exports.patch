@@ -11,6 +11,42 @@ index c451840..4ea3186 100644
 +// to this index, so the fork's label modules must be exported from it
 +export * from "./curvedLabel";
 +export * from "./labelOffset";
+diff --git a/packages/excalidraw/components/LibraryMenuItems.tsx b/packages/excalidraw/components/LibraryMenuItems.tsx
+index e619342..81bfb5b 100644
+--- a/packages/excalidraw/components/LibraryMenuItems.tsx
++++ b/packages/excalidraw/components/LibraryMenuItems.tsx
+@@ -8,7 +8,7 @@ import React, {
+ 
+ import { MIME_TYPES, arrayToMap, nextAnimationFrame } from "@excalidraw/common";
+ 
+-import { duplicateElements } from "@excalidraw/element";
++import { duplicateElements, isTextElement } from "@excalidraw/element";
+ 
+ import clsx from "clsx";
+ 
+@@ -103,10 +103,20 @@ export default function LibraryMenuItems({
+       return [];
+     }
+ 
++    // Match the item's name and any text written inside it, so items that
++    // were never given a name can still be found by their label.
+     return libraryItems.filter((item) => {
+-      const itemName = item.name || "";
++      const searchable = [
++        item.name || "",
++        ...item.elements
++          .filter(isTextElement)
++          .map((element) => element.text || ""),
++      ]
++        .join(" ")
++        .replace(/\s+/g, " ")
++        .trim();
+       return (
+-        itemName.trim() && deburr(itemName.toLowerCase()).includes(searchQuery)
++        !!searchable && deburr(searchable.toLowerCase()).includes(searchQuery)
+       );
+     });
+   }, [libraryItems, searchInputValue]);
 diff --git a/packages/excalidraw/index.tsx b/packages/excalidraw/index.tsx
 index 217c4e7..596b9c6 100644
 --- a/packages/excalidraw/index.tsx

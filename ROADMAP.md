@@ -13,7 +13,7 @@ Status: `planned` · `in progress` · `done`
 | 5   | Batch export              | frontend           | M    | planned |
 | 6   | Favorites and recents     | frontend + backend | M    | planned |
 | 7   | Nested collections        | frontend + backend | L    | planned |
-| 8   | Library search            | frontend (editor)  | S    | planned |
+| 8   | Library search            | frontend (editor)  | S    | done    |
 
 The order is the suggested implementation order: frontend-only work first, since the cluster runs the upstream backend image. Items 6 and 7 need a schema change, which means building and publishing a backend image from this fork as well.
 
@@ -73,7 +73,7 @@ Start a new drawing from an existing one.
 
 ## 8. Library search
 
-Searching the shape libraries in the editor finds nothing for many items.
+The editor's library search only matched an item's `name`, so items without one (older libraries, shapes added by hand) could never be found.
 
-- [ ] The editor's library search only matches an item's `name`; items without one (older libraries, shapes added by hand) can never be found
-- [ ] Reproduce with the libraries in use and decide the fix: match the text inside an item as well, and let items be named
+- [x] Search also matches the text written inside an item (patch to the vendored editor)
+- Icons with neither a name nor text can be named in the editor already: select them, open the library menu, **Rename or publish**, then **Save name(s) and exit**
