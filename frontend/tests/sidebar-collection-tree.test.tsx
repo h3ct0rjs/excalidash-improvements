@@ -2,7 +2,8 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Sidebar } from "../src/components/Sidebar";
-import { getDrawings } from "../src/api";
+import { getDrawings, updateDrawing } from "../src/api";
+import { TREE_DRAWING_MIME } from "../src/components/sidebar/treeDrag";
 import { translate } from "../src/i18n";
 
 vi.mock("../src/context/AuthContext", () => ({
@@ -16,7 +17,12 @@ vi.mock("../src/context/useLocale", () => ({
     t: (key: never) => translate("en", key),
   }),
 }));
-vi.mock("../src/api", () => ({ getDrawings: vi.fn() }));
+vi.mock("../src/api", () => ({
+  getDrawings: vi.fn(),
+  updateDrawing: vi.fn(),
+  duplicateDrawing: vi.fn(),
+  isAxiosError: () => false,
+}));
 vi.mock("react-router-dom", () => ({
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
     <a href={to}>{children}</a>
@@ -38,6 +44,43 @@ const collections = [
 
 let renderer: ReactTestRenderer;
 const onSelectCollection = vi.fn();
+const onDrop = vi.fn();
+const onDrawingsChanged = vi.fn();
+let stored: Record<string, string> = {};
+
+const renderSidebar = () =>
+  act(async () => {
+    renderer = create(
+      <Sidebar
+        collections={collections}
+        selectedCollectionId={undefined}
+        onSelectCollection={onSelectCollection}
+        onCreateCollection={vi.fn()}
+        onEditCollection={vi.fn()}
+        onDeleteCollection={vi.fn()}
+        onDrop={onDrop}
+        onDrawingsChanged={onDrawingsChanged}
+      />,
+    );
+  });
+const dropOn = (label: string, data: Record<string, string>) => {
+  const row = renderer.root
+    .findAllByProps({ role: "button" })
+    .find(
+      (node) =>
+        JSON.stringify(node.props.className).includes("rounded-xl") &&
+        node
+          .findAllByType("span")
+          .some((span) => span.props.children === label),
+    );
+  return act(async () =>
+    row!.props.onDrop({
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      dataTransfer: { getData: (type: string) => data[type] ?? "" },
+    }),
+  );
+};
 
 const toggle = (collectionId: string) =>
   renderer.root.findByProps({
@@ -58,18 +101,17 @@ describe("sidebar collection tree", () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     });
-    await act(async () => {
-      renderer = create(
-        <Sidebar
-          collections={collections}
-          selectedCollectionId={undefined}
-          onSelectCollection={onSelectCollection}
-          onCreateCollection={vi.fn()}
-          onEditCollection={vi.fn()}
-          onDeleteCollection={vi.fn()}
-        />,
-      );
+    vi.mocked(updateDrawing).mockReset();
+    onDrop.mockReset();
+    onDrawingsChanged.mockReset();
+    stored = {};
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: (key: string, value: string) => {
+        stored[key] = value;
+      },
     });
+    await renderSidebar();
   });
   afterEach(async () => {
     await act(async () => renderer.unmount());
@@ -128,5 +170,53 @@ describe("sidebar collection tree", () => {
       );
     await act(async () => showAll!.props.onClick());
     expect(onSelectCollection).toHaveBeenCalledWith("c2");
+  });
+
+  it("keeps expanded collections open across a reload", async () => {
+    vi.mocked(getDrawings).mockResolvedValue({
+      drawings: [{ id: "d1", name: "One", collectionId: "c1" }],
+      totalCount: 1,
+    } as never);
+    await click("c1");
+    await act(async () => renderer.unmount());
+
+    await renderSidebar();
+    expect(toggle("c1").props["aria-expanded"]).toBe(true);
+    expect(toggle("c2").props["aria-expanded"]).toBe(false);
+    expect(links()).toEqual(["/editor/d1"]);
+
+    await click("c1");
+    await act(async () => renderer.unmount());
+    await renderSidebar();
+    expect(toggle("c1").props["aria-expanded"]).toBe(false);
+  });
+
+  it("moves a drawing dragged from the tree onto another collection", async () => {
+    vi.mocked(getDrawings).mockResolvedValue({
+      drawings: [{ id: "d1", name: "One", collectionId: "c1" }],
+      totalCount: 1,
+    } as never);
+    vi.mocked(updateDrawing).mockResolvedValue({} as never);
+    await click("c1");
+    vi.mocked(getDrawings).mockClear();
+
+    await dropOn("Notes", { [TREE_DRAWING_MIME]: "d1" });
+
+    expect(updateDrawing).toHaveBeenCalledWith("d1", { collectionId: "c2" });
+    expect(onDrop).not.toHaveBeenCalled();
+    expect(onDrawingsChanged).toHaveBeenCalledTimes(1);
+    // The open list reloads once the move has settled.
+    expect(getDrawings).toHaveBeenCalledWith(
+      undefined,
+      "c1",
+      expect.anything(),
+    );
+  });
+
+  it("leaves other drops (dashboard cards, files) to the page", async () => {
+    await dropOn("Notes", { drawingId: "d9" });
+    expect(updateDrawing).not.toHaveBeenCalled();
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop.mock.calls[0][1]).toBe("c2");
   });
 });

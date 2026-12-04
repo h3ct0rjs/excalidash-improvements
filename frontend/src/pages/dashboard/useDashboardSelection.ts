@@ -106,7 +106,14 @@ export const useDashboardSelection = ({
         setSelectedIds(new Set());
         lastSelectedIdRef.current = null;
       }
-      if ((event.metaKey || event.ctrlKey) && event.key === "k") {
+      // Cmd/Ctrl+K opens the command palette; "/" keeps a key for this search.
+      if (
+        event.key === "/" &&
+        !(
+          document.activeElement instanceof HTMLInputElement ||
+          document.activeElement instanceof HTMLTextAreaElement
+        )
+      ) {
         event.preventDefault();
         searchInputRef.current?.focus();
       }

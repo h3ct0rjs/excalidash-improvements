@@ -34,6 +34,15 @@ let sessionGeneration = 0;
 let listCacheRevision = 0;
 let drawingMutationRevision = 0;
 const pendingDrawingMutations = new Set<Promise<unknown>>();
+const drawingMutationListeners = new Set<() => void>();
+
+/** Runs `listener` after every drawing mutation settles, wherever it started. */
+export const subscribeDrawingMutations = (listener: () => void) => {
+  drawingMutationListeners.add(listener);
+  return () => {
+    drawingMutationListeners.delete(listener);
+  };
+};
 
 const dashboardListCacheKey = ({
   selectedCollectionId,
@@ -87,6 +96,7 @@ export const mutateDashboardDrawings = async <T>(
   } finally {
     pendingDrawingMutations.delete(request);
     if (session === sessionGeneration) invalidateDashboardLists();
+    for (const listener of [...drawingMutationListeners]) listener();
   }
 };
 

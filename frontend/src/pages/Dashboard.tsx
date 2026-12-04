@@ -228,6 +228,7 @@ const DashboardView: React.FC = () => {
       onEditCollection={collectionActions.handleEditCollection}
       onDeleteCollection={collectionActions.handleDeleteCollection}
       onDrop={actions.isSharedView ? undefined : actions.handleDrop}
+      onDrawingsChanged={refreshCurrentDrawings}
     >
       {" "}
       <DragPreview preview={actions.dragPreviewDrawings} />{" "}

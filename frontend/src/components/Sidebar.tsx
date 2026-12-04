@@ -6,6 +6,7 @@ import {
   Minus,
   Archive,
   FolderOpen,
+  Search,
   Users,
 } from "lucide-react";
 import type { Collection } from "../types";
@@ -17,6 +18,12 @@ import { useAuth } from "../context/AuthContext";
 import { displayFontFamily } from "../utils/displayFont";
 import { SidebarItem } from "./sidebar/SidebarItem";
 import { CollectionDrawings } from "./sidebar/CollectionDrawings";
+import { TREE_DRAWING_MIME, moveTreeDrawing } from "./sidebar/treeDrag";
+import {
+  readExpandedCollections,
+  writeExpandedCollections,
+} from "./sidebar/expandedCollections";
+import { openCommandPalette } from "./command-palette/events";
 import { SidebarFooter } from "./sidebar/SidebarFooter";
 import {
   SidebarContextMenu,
@@ -32,6 +39,8 @@ interface SidebarProps {
   onEditCollection: (id: string, name: string) => void;
   onDeleteCollection: (id: string) => void;
   onDrop?: (e: React.DragEvent, collectionId: string | null) => void;
+  /** Called after the sidebar tree changed a drawing, so lists can reload. */
+  onDrawingsChanged?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -42,6 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onEditCollection,
   onDeleteCollection,
   onDrop,
+  onDrawingsChanged,
 }) => {
   const { logout, user, authEnabled } = useAuth();
   const { t } = useLocale();
@@ -58,14 +68,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
     null,
   );
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
+    readExpandedCollections,
   );
-  const toggleExpanded = (id: string) =>
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  const toggleExpanded = (id: string) => {
+    const next = new Set(expandedIds);
+    if (!next.delete(id)) next.add(id);
+    setExpandedIds(next);
+    writeExpandedCollections(next);
+  };
+  const moveTargets = collections.filter(
+    (c) => c.name !== "Trash" && c.isOwner !== false,
+  );
+  // Drawings dragged out of the tree are moved here; anything else (cards,
+  // files) is the page's business.
+  const handleDrop = (e: React.DragEvent, collectionId: string | null) => {
+    const treeDrawingId = e.dataTransfer.getData(TREE_DRAWING_MIME);
+    if (!treeDrawingId) {
+      onDrop?.(e, collectionId);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    moveTreeDrawing(treeDrawingId, collectionId)
+      .catch((error) => console.error("Failed to move drawing:", error))
+      .finally(() => onDrawingsChanged?.());
+  };
   useEffect(() => {
     const handleClickOutside = () => setContextMenu(null);
     document.addEventListener("click", handleClickOutside);
@@ -113,6 +140,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               Beta
             </span>
           </h1>
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            className="mt-3 flex w-full items-center gap-2 rounded-xl border-2 border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-400 hover:border-slate-800 hover:text-slate-700 dark:border-neutral-700 dark:text-neutral-500 dark:hover:border-neutral-500 dark:hover:text-neutral-200"
+          >
+            <Search size={15} strokeWidth={2.5} />
+            <span className="min-w-0 flex-1 truncate text-left">
+              {t("sidebar.search")}
+            </span>
+            <kbd className="rounded-md border border-slate-200 bg-slate-50 px-1.5 font-sans text-[10px] font-semibold dark:border-neutral-700 dark:bg-neutral-800">
+              ⌘K
+            </kbd>
+          </button>
         </div>
         <nav
           className="flex-1 overflow-y-auto py-3 sm:py-4 space-y-4 sm:space-y-8 custom-scrollbar"
@@ -158,7 +198,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               label={t("sidebar.unorganized")}
               isActive={selectedCollectionId === null}
               onClick={() => onSelectCollection(null)}
-              onDrop={onDrop}
+              onDrop={handleDrop}
             />
           </div>
           <div className="space-y-1">
@@ -264,7 +304,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       onEditChange={setEditName}
                       onEditCommit={handleEditCommit}
                       onEditCancel={() => setEditingId(null)}
-                      onDrop={onDrop}
+                      onDrop={
+                        collection.isOwner === false ? onDrop : handleDrop
+                      }
                       extraAction={
                         <div className="flex items-center gap-1">
                           {/* Shared indicator — only for owned collections that have been shared */}
@@ -295,6 +337,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {isExpanded && (
                       <CollectionDrawings
                         collectionId={collection.id}
+                        collections={moveTargets}
+                        canManage={collection.isOwner !== false}
+                        onChanged={onDrawingsChanged}
                         onShowAll={() => onSelectCollection(collection.id)}
                       />
                     )}
@@ -307,7 +352,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           selectedCollectionId={selectedCollectionId}
           authEnabled={authEnabled}
           user={user}
-          onDrop={onDrop}
+          onDrop={handleDrop}
           onLogout={logout}
         />
       </div>

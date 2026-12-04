@@ -118,7 +118,7 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
             </button>
           ) : (
             <kbd className="pointer-events-none absolute right-3 top-1/2 hidden h-5 -translate-y-1/2 items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 font-sans text-[10px] font-semibold text-slate-400 sm:inline-flex dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-500">
-              <span className="text-[11px]">⌘</span>K
+              /
             </kbd>
           )}
         </div>

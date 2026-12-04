@@ -110,7 +110,7 @@ test.describe("Search Drawings", () => {
     await expect(page.locator(`#drawing-card-${drawing2.id}`)).toBeVisible();
   });
 
-  test("should use keyboard shortcut Cmd+K to focus search", async ({
+  test("should use the / keyboard shortcut to focus search", async ({
     page,
     request,
   }) => {
@@ -124,7 +124,7 @@ test.describe("Search Drawings", () => {
 
     const searchInput = page.getByPlaceholder("Search drawings...");
 
-    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.press("/");
 
     await expect(searchInput).toBeFocused();
   });

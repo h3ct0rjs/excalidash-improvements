@@ -19,6 +19,7 @@ interface LayoutProps {
   onEditCollection: (id: string, name: string) => void;
   onDeleteCollection: (id: string) => void;
   onDrop?: (e: React.DragEvent, collectionId: string | null) => void;
+  onDrawingsChanged?: () => void;
 }
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -30,6 +31,7 @@ export const Layout: React.FC<LayoutProps> = ({
   onEditCollection,
   onDeleteCollection,
   onDrop,
+  onDrawingsChanged,
 }) => {
   const location = useLocation();
   const [sidebarWidth, setSidebarWidth] = useState(260);
@@ -182,6 +184,7 @@ export const Layout: React.FC<LayoutProps> = ({
               onEditCollection={onEditCollection}
               onDeleteCollection={onDeleteCollection}
               onDrop={onDrop}
+              onDrawingsChanged={onDrawingsChanged}
             />
 
             <div
@@ -208,6 +211,7 @@ export const Layout: React.FC<LayoutProps> = ({
               onEditCollection={onEditCollection}
               onDeleteCollection={onDeleteCollection}
               onDrop={onDrop}
+              onDrawingsChanged={onDrawingsChanged}
             />
 
             <div
