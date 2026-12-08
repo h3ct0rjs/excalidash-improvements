@@ -2,6 +2,8 @@
 
 Fork of [ZimengXiong/ExcaliDash](https://github.com/ZimengXiong/ExcaliDash) that swaps the stock Excalidraw editor for [8gears/excalidraw-animate](https://github.com/8gears/excalidraw-animate), adding an **Animate** panel (flow, draw, pulse, moving dots) and animated SVG export.
 
+What was added in each release is logged in [`BITACORA.md`](BITACORA.md) (in Spanish); what is still planned is in [`ROADMAP.md`](ROADMAP.md).
+
 ## What differs from upstream
 
 | Path                                                                                                        | Change                                                                                                                                                                                                                                                                                                                                                                                            |
