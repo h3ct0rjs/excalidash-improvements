@@ -4,6 +4,28 @@ Registro de lo que se va añadiendo a este fork, versión por versión, con la m
 
 Cada versión se publica como `ghcr.io/h3ct0rjs/excalidash-frontend` y `excalidash-backend` con la misma etiqueta.
 
+## 0.7.0-animate.11 — 2026-12-08
+
+**Presentaciones** (ROADMAP 3)
+
+- Botón **Slides** en la cabecera del editor: cada marco (frame) del dibujo es una diapositiva, con su vista previa.
+- Se reordenan arrastrando o con las flechas del panel; el orden se guarda con el dibujo.
+- **Present** abre el modo presentación a pantalla completa: flechas, Espacio, Inicio, Fin y Esc. Se puede empezar desde cualquier diapositiva.
+- Las animaciones del panel Animate se reproducen al mostrar cada diapositiva.
+- Funciona también desde un enlace compartido de solo lectura (sin reordenar).
+- Solo frontend; sin cambios en la base de datos.
+
+**El maguito y las páginas de error** (ROADMAP 12)
+
+- El logo y el favicon son ahora el mago en pixel art del sitio de sesiones de re:Invent.
+- Página 404 propia para direcciones que no existen (antes redirigían al inicio).
+- Página de error con el mago ("Are you lost?") cuando la app falla al pintar o no puede hablar con el servidor.
+- El nombre sigue siendo "ExcaliDash"; cambiarlo queda pendiente en el ROADMAP.
+
+**Backlog**
+
+- Revisadas las funciones de Excalidraw+ y añadidas ocho ideas al ROADMAP como pendientes (13 a 20): vista de presentador con notas, mando desde el móvil, exportar diapositivas a PDF/PPTX, comentarios, minimapa, servidor MCP, texto/Mermaid a diagrama y búsqueda dentro de los dibujos.
+
 ## 0.7.0-animate.10 — 2026-12-08
 
 **Plantillas** (ROADMAP 4)

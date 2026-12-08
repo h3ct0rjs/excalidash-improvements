@@ -8,7 +8,7 @@ Status: `planned` · `in progress` · `done`
 | --- | ----------------------------------- | ------------------ | ---- | ------- |
 | 1   | Sidebar tree improvements           | frontend           | S    | done    |
 | 2   | Command palette (Cmd+K)             | frontend           | S    | done    |
-| 3   | Presentations                       | frontend           | L    | planned |
+| 3   | Presentations                       | frontend           | L    | done    |
 | 4   | Templates                           | frontend           | S    | done    |
 | 5   | Batch export                        | frontend           | M    | planned |
 | 6   | Favorites and recents               | frontend + backend | M    | done    |
@@ -17,6 +17,15 @@ Status: `planned` · `in progress` · `done`
 | 9   | Animation export                    | frontend           | M    | done    |
 | 10  | Group and shape animation           | frontend (editor)  | M    | done    |
 | 11  | Scheduled backups in the admin page | frontend + backend | M    | done    |
+| 12  | Wizard mark and error pages         | frontend           | S    | done    |
+| 13  | Presenter view and speaker notes    | frontend           | M    | planned |
+| 14  | Phone remote for presentations      | frontend + backend | M    | planned |
+| 15  | Slide export (PDF, PPTX)            | frontend           | M    | planned |
+| 16  | Comments on elements                | frontend + backend | L    | planned |
+| 17  | Canvas minimap                      | frontend (editor)  | S    | planned |
+| 18  | MCP server                          | backend            | M    | planned |
+| 19  | Text and Mermaid to diagram         | frontend + backend | M    | planned |
+| 20  | Search inside drawings              | frontend + backend | M    | planned |
 
 The order is the suggested implementation order: frontend-only work first. Items 6 and 7 needed a schema change, so since them the fork also builds and publishes its own backend image.
 
@@ -43,11 +52,17 @@ Search and open any drawing or collection from any screen, including the editor,
 
 Use Excalidraw frames as slides. Pairs with the animation panel this fork already adds.
 
-- [ ] Slide panel listing the frames of a drawing, with drag to reorder
-- [ ] Present mode: full screen, arrow-key navigation, zoom to each frame
-- [ ] Play each frame's animations when its slide is shown
-- [ ] Decide where slide order is stored (likely `appState` or frame `customData`, so the backend stays untouched)
-- [ ] Present from a shared read-only link
+- [x] Slides panel (header button) listing the frames of a drawing with a preview, reordered by dragging or with the up and down buttons
+- [x] Present mode: full screen, one frame at a time, arrow keys, Space, Page Up/Down, Home, End and Esc
+- [x] Each slide's animations from the Animate panel play when the slide is shown
+- [x] Slide order is stored in each frame's `customData.slideOrder`, so the backend stays untouched; frames without an order follow in reading order
+- [x] Present from a shared read-only link (reordering needs edit access)
+- [ ] Link that opens straight into present mode, optionally at a given slide and auto-advancing
+- [ ] Reveal the elements of a slide step by step
+- [ ] Laser pointer while presenting
+- [ ] Transitions between slides
+- [ ] Follow edits made while presenting (today the deck is the drawing as it was when the presentation started)
+- [ ] Add a slide from the panel, from a few layouts
 
 ## 4. Templates
 
@@ -121,3 +136,53 @@ Scheduled SQLite backups existed upstream, but only through environment variable
 - [ ] Restore a backup from the page (today: stop the backend and replace the database file)
 - [ ] Copy backups off the server (S3 or another volume)
 - [ ] Email or other notice when a scheduled backup fails
+
+## 12. Wizard mark and error pages
+
+- [x] The app's mark and favicon are the pixel-art wizard of the owner's re:Invent sessions site
+- [x] 404 page for unknown addresses (before, they redirected to the dashboard)
+- [x] Generic error page with the wizard: shown when a page crashes while rendering, when the server cannot be reached, and at `/error`
+- [ ] Rename the app (the wordmark still reads "ExcaliDash")
+- [ ] Error pages in Spanish, following the language setting
+
+## Ideas from Excalidraw+
+
+Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offered on 2026-12-08, read from its home page, pricing, changelog and roadmap. Nothing here is started. Features this fork already has in some form (collections, templates, sharing, live collaboration, version history, API keys, OIDC) are left out, and so are the ones that only make sense for a hosted service (workspaces and billing, SAML, domain capture, voice calls).
+
+### 13. Presenter view and speaker notes
+
+- [ ] Notes per slide, stored in the frame's `customData`
+- [ ] Presenter window with the current slide, the next one, the notes and a timer, while the audience sees only the slide
+
+### 14. Phone remote for presentations
+
+- [ ] QR code in present mode that opens a remote on a phone: next, previous and the notes
+- [ ] Carried over the existing live-collaboration channel
+
+### 15. Slide export (PDF, PPTX)
+
+- [ ] Export the deck as a PDF, one page per slide
+- [ ] Export as PPTX, one image per slide
+
+### 16. Comments on elements
+
+- [ ] Comment threads attached to a shape, with resolve
+- [ ] Comments from people who only have a view link
+
+### 17. Canvas minimap
+
+- [ ] Small overview of the whole drawing with the current viewport, to move around large scenes
+
+### 18. MCP server
+
+- [ ] Let an agent list, read and create drawings through the existing API keys
+
+### 19. Text and Mermaid to diagram
+
+- [ ] Paste Mermaid and get editable shapes (check what the bundled editor already does)
+- [ ] Text to diagram with a model key the admin configures
+
+### 20. Search inside drawings
+
+- [ ] Check what the dashboard search covers today
+- [ ] Match the text inside drawings and the names of their frames

@@ -46,6 +46,14 @@ Upstream schedules SQLite backups with `BACKUP_SCHEDULE` and `BACKUP_RETENTION_D
 
 A schedule saved from the page may fire at most once every five minutes. Only files named `excalidash-sqlite-*.db` in `BACKUP_DIR` are listed, served or deleted. PostgreSQL servers show the card as not available.
 
+### Presentations
+
+Frontend only, in `frontend/src/pages/editor/presentation/`. Every frame is a slide. `slides.ts` holds the rules (order, titles, keys); the order lives in each frame's `customData.slideOrder`, written through `updateScene`, so it is saved, synced to collaborators and backed up like any other change. `SlidesPanel.tsx` is the panel behind the header's **Slides** button and `PresentationOverlay.tsx` is present mode. A slide is drawn with `exportToSvg` and `exportingFrame`, which is also what makes the Animate panel's animations play: they are SMIL in that SVG, and each slide gets a new node, so they start from the beginning. The deck is a copy of the drawing taken when the presentation starts.
+
+### Wizard mark and error pages
+
+`frontend/src/components/pixel/` is a port of the pixel-art module of the owner's re:Invent sessions site: sprites written as rows of characters and turned into SVG paths (`pixel.ts`), the 404 and wizard scenes, the 12x12 wizard mark and the CSS that animates them (`pixel.css`; motion only on wide screens with a mouse and no reduced-motion request). `Logo.tsx` and the three favicons in `frontend/public/` are that mark; the favicons are generated, and `UPDATE_FAVICON=1 npx vitest run tests/pixel.test.tsx` rewrites them. `pages/errors/` has the 404 page (the router's catch-all, which used to redirect to the dashboard) and the generic error page, used by the error boundary around the app, by `AuthStatusErrorPanel` when the server cannot be reached, and by the `/error` route.
+
 ## CI
 
 `.github/workflows/fork-ci.yml` runs the upstream checks (backend tests, repo checks, both E2E modes) after `.github/actions/excalidraw-animate` restores or builds the packed editor packages. The upstream `CI` workflow (`test.yml`) is kept unmodified, so merges from upstream stay clean, and is disabled in this repository's Actions settings: it installs the frontend without those packages and ends in upstream's release jobs.

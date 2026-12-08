@@ -17,6 +17,7 @@ import {
   Film,
   History,
   Loader2,
+  Presentation,
   Share2,
 } from "lucide-react";
 import clsx from "clsx";
@@ -66,6 +67,8 @@ type EditorViewProps = {
   onCanvasDropCapture: (event: React.DragEvent<HTMLDivElement>) => void;
   onExportClick: () => void;
   onAnimationExportClick: () => void;
+  slidesButtonRef: React.RefObject<HTMLButtonElement>;
+  onSlidesClick: () => void;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -192,6 +195,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onCanvasDropCapture,
   onExportClick,
   onAnimationExportClick,
+  slidesButtonRef,
+  onSlidesClick,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -326,6 +331,15 @@ export const EditorView: React.FC<EditorViewProps> = ({
           aria-label="Export animation"
         >
           <Film size={20} />
+        </button>
+        <button
+          ref={slidesButtonRef}
+          onClick={onSlidesClick}
+          className="ui-toolbar-button"
+          title="Slides and presentation"
+          aria-label="Slides"
+        >
+          <Presentation size={20} />
         </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
         <div className="flex items-center">

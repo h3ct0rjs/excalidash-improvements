@@ -14,6 +14,9 @@ import { useEditorIdentity } from "./editor/useEditorIdentity";
 import { EditorDialogs } from "./editor/EditorDialogs";
 import { EditorView } from "./editor/EditorView";
 import { AnimationExportDialog } from "./editor/animation-export/AnimationExportDialog";
+import { PresentationOverlay } from "./editor/presentation/PresentationOverlay";
+import { SlidesPanel } from "./editor/presentation/SlidesPanel";
+import { usePresentation } from "./editor/presentation/usePresentation";
 import { useLibraryImportFromUrl } from "./editor/useLibraryImportFromUrl";
 import { useEditorSnapshotGuards } from "./editor/useEditorSnapshotGuards";
 import { useEditorSceneLoader } from "./editor/useEditorSceneLoader";
@@ -388,6 +391,9 @@ const ExcalidrawEditor: React.FC = () => {
       window.removeEventListener("excalidraw-animate:export-media", open);
   }, []);
 
+  const slidesButtonRef = useRef<HTMLButtonElement>(null);
+  const presentation = usePresentation(excalidrawAPI, canEdit);
+
   const getAnimationExportScene = useCallback(() => {
     const editor = excalidrawAPI.current;
     if (!editor) return null;
@@ -431,6 +437,8 @@ const ExcalidrawEditor: React.FC = () => {
         onCanvasDropCapture={handleCanvasDropCapture}
         onExportClick={handleExportClick}
         onAnimationExportClick={() => setIsAnimationExportOpen(true)}
+        slidesButtonRef={slidesButtonRef}
+        onSlidesClick={presentation.openPanel}
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate("/")}
         onNewNameChange={setNewName}
@@ -456,6 +464,28 @@ const ExcalidrawEditor: React.FC = () => {
         getScene={getAnimationExportScene}
         onClose={() => setIsAnimationExportOpen(false)}
       />
+      <SlidesPanel
+        isOpen={presentation.isPanelOpen}
+        anchorRef={slidesButtonRef}
+        slides={presentation.slides}
+        revision={presentation.revision}
+        canEdit={canEdit}
+        dark={theme === "dark"}
+        getScene={presentation.getScene}
+        onClose={presentation.closePanel}
+        onGoTo={presentation.goTo}
+        onPresent={presentation.present}
+        onReorder={presentation.reorder}
+      />
+      {presentation.presenting ? (
+        <PresentationOverlay
+          scene={presentation.presenting.scene}
+          slides={presentation.presenting.slides}
+          startIndex={presentation.presenting.startIndex}
+          dark={theme === "dark"}
+          onExit={presentation.stopPresenting}
+        />
+      ) : null}
       <EditorDialogs
         drawingId={id}
         historyButtonRef={historyButtonRef}

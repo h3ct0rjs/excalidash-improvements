@@ -1,0 +1,257 @@
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { createDrawing, deleteDrawing, getDrawing } from "./helpers/api";
+
+/**
+ * Fork: presentations. Every frame of a drawing is a slide; the Slides panel
+ * lists and reorders them and starts present mode.
+ */
+
+const base = (
+  id: string,
+  type: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) => ({
+  id,
+  type,
+  x,
+  y,
+  width,
+  height,
+  angle: 0,
+  strokeColor: "#1971c2",
+  backgroundColor: "transparent",
+  fillStyle: "solid",
+  strokeWidth: 4,
+  strokeStyle: "solid",
+  roughness: 0,
+  opacity: 100,
+  groupIds: [],
+  frameId: null as string | null,
+  roundness: null,
+  seed: 1,
+  version: 1,
+  versionNonce: 1,
+  isDeleted: false,
+  boundElements: null,
+  updated: 1,
+  link: null,
+  locked: false,
+});
+
+const frame = (id: string, name: string | null, x: number) => ({
+  ...base(id, "frame", x, 0, 800, 450),
+  strokeColor: "#bbb",
+  strokeWidth: 2,
+  name,
+});
+
+const box = (id: string, frameId: string, x: number, color: string) => ({
+  ...base(id, "rectangle", x + 100, 100, 300, 200),
+  frameId,
+  backgroundColor: color,
+});
+
+const flowArrow = (id: string, frameId: string, x: number) => ({
+  ...base(id, "arrow", x + 100, 380, 400, 0),
+  frameId,
+  points: [
+    [0, 0],
+    [400, 0],
+  ],
+  lastCommittedPoint: null,
+  startBinding: null,
+  endBinding: null,
+  startArrowhead: null,
+  endArrowhead: "arrow",
+  elbowed: false,
+  customData: {
+    animation: {
+      type: "flow",
+      direction: "forward",
+      duration: 1000,
+      dashLength: 12,
+      gapLength: 8,
+    },
+  },
+});
+
+const deck = () => [
+  frame("intro", "Intro", 0),
+  box("intro-box", "intro", 0, "#ffc9c9"),
+  frame("middle", "Middle", 1000),
+  box("middle-box", "middle", 1000, "#b2f2bb"),
+  flowArrow("middle-arrow", "middle", 1000),
+  frame("unnamed", null, 2000),
+  box("unnamed-box", "unnamed", 2000, "#a5d8ff"),
+  // Not on any slide.
+  { ...base("loose", "ellipse", 0, 900, 200, 200) },
+];
+
+const slideTitles = (page: Page) =>
+  page
+    .getByRole("dialog", { name: "Slides" })
+    .getByTestId("slide-row")
+    .locator("span.truncate")
+    .allTextContents();
+
+const openSlides = async (page: Page) => {
+  await page.getByRole("button", { name: "Slides", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Slides" });
+  await expect(panel).toBeVisible();
+  return panel;
+};
+
+test.describe("Presentations", () => {
+  test("lists the frames as slides and presents them with the keyboard", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `Deck_${Date.now()}`,
+      elements: deck(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      const panel = await openSlides(page);
+      await expect(panel.getByTestId("slide-row")).toHaveCount(3);
+      expect(await slideTitles(page)).toEqual(["Intro", "Middle", "Slide 3"]);
+      await expect(
+        panel.getByRole("img", { name: "Preview of Intro" }).locator("svg"),
+      ).toBeVisible();
+
+      await panel.getByRole("button", { name: "Present", exact: true }).click();
+      const show = page.getByRole("dialog", { name: "Presentation" });
+      await expect(show).toBeVisible();
+      await expect(panel).toHaveCount(0);
+      const counter = show.getByTestId("slide-counter");
+      await expect(counter).toHaveText("1 / 3");
+      await expect(
+        show.getByRole("img", { name: "Intro" }).locator("svg"),
+      ).toBeVisible();
+      // Only this slide is drawn: one filled box, and no flow animation.
+      await expect(show.locator("svg animate")).toHaveCount(0);
+
+      await page.keyboard.press("ArrowRight");
+      await expect(counter).toHaveText("2 / 3");
+      // The slide's animation from the Animate panel plays here.
+      await expect(show.locator("svg animate").first()).toBeAttached();
+
+      await page.keyboard.press("Space");
+      await expect(counter).toHaveText("3 / 3");
+      await page.keyboard.press("ArrowRight");
+      await expect(counter).toHaveText("3 / 3");
+      await expect(
+        show.getByRole("button", { name: "Next slide" }),
+      ).toBeDisabled();
+
+      await page.keyboard.press("Home");
+      await expect(counter).toHaveText("1 / 3");
+      await show.getByRole("button", { name: "Next slide" }).click();
+      await expect(counter).toHaveText("2 / 3");
+      await page.keyboard.press("ArrowLeft");
+      await expect(counter).toHaveText("1 / 3");
+
+      await page.keyboard.press("Escape");
+      await expect(show).toHaveCount(0);
+      // The keys went to the presentation, not to the drawing under it.
+      const saved = await getDrawing(request, drawing.id);
+      expect(
+        (saved.elements as { isDeleted?: boolean }[]).filter(
+          (element) => !element.isDeleted,
+        ),
+      ).toHaveLength(deck().length);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("reordering slides is saved with the drawing", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `DeckOrder_${Date.now()}`,
+      elements: deck(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      const panel = await openSlides(page);
+      await panel.getByRole("button", { name: "Move Slide 3 up" }).click();
+      await expect
+        .poll(() => slideTitles(page))
+        .toEqual(["Intro", "Slide 2", "Middle"]);
+      await panel.getByRole("button", { name: "Move Intro down" }).click();
+      await expect
+        .poll(() => slideTitles(page))
+        .toEqual(["Slide 1", "Intro", "Middle"]);
+
+      // Dragging does the same: the last slide onto the first, and back.
+      const rows = panel.getByTestId("slide-row");
+      await rows.nth(2).dragTo(rows.nth(0));
+      await expect
+        .poll(() => slideTitles(page))
+        .toEqual(["Middle", "Slide 2", "Intro"]);
+      await rows.nth(0).dragTo(rows.nth(2));
+      await expect
+        .poll(() => slideTitles(page))
+        .toEqual(["Slide 1", "Intro", "Middle"]);
+
+      // Present from the second slide.
+      await panel.getByRole("button", { name: "Present from Intro" }).click();
+      const show = page.getByRole("dialog", { name: "Presentation" });
+      await expect(show.getByTestId("slide-counter")).toHaveText("2 / 3");
+      await expect(show.getByRole("img", { name: "Intro" })).toBeVisible();
+      await show.getByRole("button", { name: "Exit presentation" }).click();
+      await expect(show).toHaveCount(0);
+
+      await expect
+        .poll(
+          async () => {
+            const saved = await getDrawing(request, drawing.id);
+            const order = (id: string) =>
+              (
+                saved.elements as {
+                  id: string;
+                  customData?: { slideOrder?: number };
+                }[]
+              ).find((element) => element.id === id)?.customData?.slideOrder;
+            return [order("unnamed"), order("intro"), order("middle")];
+          },
+          { timeout: 20000 },
+        )
+        .toEqual([0, 1, 2]);
+
+      await page.reload();
+      await openSlides(page);
+      await expect
+        .poll(() => slideTitles(page))
+        .toEqual(["Slide 1", "Intro", "Middle"]);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("a drawing without frames explains how to make slides", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `NoDeck_${Date.now()}`,
+      elements: [{ ...base("loose", "ellipse", 0, 0, 200, 200) }],
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      const panel = await openSlides(page);
+      await expect(panel).toContainText("No slides yet");
+      await expect(
+        panel.getByRole("button", { name: "Present", exact: true }),
+      ).toBeDisabled();
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+});

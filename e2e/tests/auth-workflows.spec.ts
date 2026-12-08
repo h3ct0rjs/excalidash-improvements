@@ -340,3 +340,58 @@ test("opening an image through a view-only link never attempts to save or upload
     await deleteDrawing(request, drawing.id);
   }
 });
+
+// Fork: a visitor with a read-only link can present the slides, not reorder them.
+test("read-only share link can present the slides", async ({
+  browser,
+  request,
+}) => {
+  const slide = (id: string, name: string, x: number) => ({
+    id,
+    type: "frame",
+    name,
+    x,
+    y: 0,
+    width: 800,
+    height: 450,
+  });
+  await apiSignIn(request);
+  const drawing = await createDrawing(request, {
+    name: `Shared deck ${Date.now()}`,
+    elements: [slide("first", "First", 0), slide("second", "Second", 1000)],
+  });
+  const context = await browser.newContext();
+  try {
+    const shared = await request.post(
+      `${API_URL}/drawings/${drawing.id}/link-shares`,
+      {
+        headers: await getCsrfHeaders(request),
+        data: { permission: "view" },
+      },
+    );
+    expect(shared.ok()).toBe(true);
+
+    const page = await context.newPage();
+    await page.goto(`/shared/${drawing.id}`);
+    await expect(page.getByText("Read-only", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Slides", exact: true }).click();
+    const panel = page.getByRole("dialog", { name: "Slides" });
+    await expect(panel.getByTestId("slide-row")).toHaveCount(2);
+    await expect(panel.getByRole("button", { name: /^Move / })).toHaveCount(0);
+
+    await panel.getByRole("button", { name: "Present", exact: true }).click();
+    const show = page.getByRole("dialog", { name: "Presentation" });
+    await expect(show.getByTestId("slide-counter")).toHaveText("1 / 2");
+    await page.keyboard.press("ArrowRight");
+    await expect(show.getByTestId("slide-counter")).toHaveText("2 / 2");
+    await page.keyboard.press("Escape");
+    await expect(show).toHaveCount(0);
+
+    expect((await getDrawing(request, drawing.id)).version).toBe(
+      drawing.version,
+    );
+  } finally {
+    await context.close();
+    await deleteDrawing(request, drawing.id);
+  }
+});
