@@ -8,6 +8,7 @@ import { getPasswordPolicy } from "../utils/passwordPolicy";
 import { getApiErrorMessage } from "../utils/getApiErrorMessage";
 import { AccessControlCard } from "./admin/AccessControlCard";
 import { AdminHeader, AdminStatusMessages } from "./admin/AdminShell";
+import { BackupsCard } from "./admin/BackupsCard";
 import { CreateUserForm, type CreateUserInput } from "./admin/CreateUserForm";
 import { LoginRateLimitCard } from "./admin/LoginRateLimitCard";
 import { UserActionModals } from "./admin/UserActionModals";
@@ -15,6 +16,7 @@ import { UsersTable } from "./admin/UsersTable";
 import type { AdminUser } from "./admin/types";
 import { useAccessControlSettings } from "./admin/useAccessControlSettings";
 import { useAdminCollections } from "./admin/useAdminCollections";
+import { useBackupSettings } from "./admin/useBackupSettings";
 import { useLoginRateLimitSettings } from "./admin/useLoginRateLimitSettings";
 import {
   IMPERSONATION_KEY,
@@ -59,6 +61,7 @@ export const Admin: React.FC = () => {
     setError,
     setSuccess,
   });
+  const backups = useBackupSettings({ authEnabled, isAdmin, setError });
   useEffect(() => {
     if (authEnabled && !isAdmin) {
       navigate("/", { replace: true });
@@ -258,6 +261,7 @@ export const Admin: React.FC = () => {
             onReset={loginRateLimit.reset}
           />
         ) : null}{" "}
+        {authEnabled && isAdmin ? <BackupsCard backups={backups} /> : null}{" "}
         {authEnabled ? (
           <UsersTable
             users={users}

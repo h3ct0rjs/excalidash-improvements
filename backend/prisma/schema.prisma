@@ -54,6 +54,11 @@ model SystemConfig {
   aiApiKeyEncrypted          String?
   // Admin kill-switch for the per-user ChatGPT subscription provider. Null means enabled.
   aiChatgptEnabled           Boolean?
+  // Scheduled SQLite backups set from the admin page. Null means "follow the
+  // BACKUP_SCHEDULE / BACKUP_RETENTION_DAYS environment variables".
+  backupScheduleEnabled      Boolean?
+  backupScheduleCron         String?
+  backupRetentionDays        Int?
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @updatedAt
 }

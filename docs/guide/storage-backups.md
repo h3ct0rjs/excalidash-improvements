@@ -47,6 +47,8 @@ The footer of the Version history panel displays your server's active `SNAPSHOT_
 
 To run automated SQLite backups inside Docker, configure `BACKUP_SCHEDULE`, `BACKUP_DIR`, and `BACKUP_RETENTION_DAYS` with a dedicated `backup-data` volume owned by UID `1001`. See [Persist and back up data](/deploy/docker#persist-and-back-up-data) for the full Compose override and ownership command.
 
+In this fork an admin can also manage the schedule from **Admin → Database backups**: turn it on or off, choose how often it runs and how long backups are kept, start a backup right away, and download or delete the stored ones. The environment variables above stay in effect until settings are saved there.
+
 Check backend logs after a scheduled run:
 
 ```bash

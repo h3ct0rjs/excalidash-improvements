@@ -29,7 +29,7 @@ type ParsedCron = {
 // the backup runs through Prisma's own connection, so we only have to know the
 // database is a SQLite `file:` URL (query parameters such as `connection_limit`
 // are irrelevant here).
-const isSqliteDatabaseUrl = (databaseUrl?: string): boolean =>
+export const isSqliteDatabaseUrl = (databaseUrl?: string): boolean =>
   Boolean(databaseUrl && databaseUrl.startsWith("file:"));
 
 // SQLite string literal: wrap in single quotes and double any embedded quote.

@@ -117,6 +117,8 @@ const renderAdmin = async (
       AdminHeader: Empty,
       AdminStatusMessages: Empty,
     },
+    "./admin/BackupsCard": { BackupsCard: Empty },
+    "./admin/useBackupSettings": { useBackupSettings: () => ({}) },
     "./admin/CreateUserForm": { CreateUserForm: Empty },
     "./admin/LoginRateLimitCard": {
       LoginRateLimitCard: () =>

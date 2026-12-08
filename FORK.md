@@ -30,15 +30,28 @@ Animation settings live in each element's `customData`, which the stock backend 
 | `backend/src/routes/importExport/`                                               | Backups carry `parentId` and restore the tree                                                                                                                                                                              |
 | `frontend/src/components/sidebar/`, `utils/collectionTree.ts`, `DrawingCard.tsx` | Sidebar: Favorites and Recent lists, nested collections with New Subcollection and Move to, collections draggable onto each other. Cards and tree entries get a star. The frontend hides the stars against a stock backend |
 
+### Scheduled backups from the admin page
+
+Upstream schedules SQLite backups with `BACKUP_SCHEDULE` and `BACKUP_RETENTION_DAYS` only. Here an admin can also set them on the Admin page; the environment stays the default until settings are saved there, and saved settings take over from then on.
+
+| Path                                                                                    | Change                                                                                                                                                              |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/prisma/schema.prisma`, `migrations/*/20261208000000_*`                         | Three nullable columns on `SystemConfig` (`backupScheduleEnabled`, `backupScheduleCron`, `backupRetentionDays`). Additive: the upstream backend ignores them        |
+| `backend/src/backups/manager.ts`                                                        | Runs the schedule and can be reconfigured without a restart; lists, resolves and deletes backup files. It calls upstream's `createSqliteBackup`, which is unchanged |
+| `backend/src/backups/adminBackupRoutes.ts`                                              | Admin only, under `/auth/backups`: status, save schedule, back up now, download and delete a backup. Downloads are written to the audit log                         |
+| `frontend/src/pages/admin/BackupsCard.tsx`, `useBackupSettings.ts`, `backupSchedule.ts` | "Database backups" card: on/off, frequency (hourly to weekly, or a cron expression), days to keep, Back up now, and the stored backups                              |
+
+A schedule saved from the page may fire at most once every five minutes. Only files named `excalidash-sqlite-*.db` in `BACKUP_DIR` are listed, served or deleted. PostgreSQL servers show the card as not available.
+
 ## CI
 
 `.github/workflows/fork-ci.yml` runs the upstream checks (backend tests, repo checks, both E2E modes) after `.github/actions/excalidraw-animate` restores or builds the packed editor packages. The upstream `CI` workflow (`test.yml`) is kept unmodified, so merges from upstream stay clean, and is disabled in this repository's Actions settings: it installs the frontend without those packages and ends in upstream's release jobs.
 
 ## Published images
 
-`.github/workflows/publish-frontend.yml` and `publish-backend.yml` push `ghcr.io/<owner>/excalidash-frontend:<tag>` and `ghcr.io/<owner>/excalidash-backend:<tag>` (linux/amd64) when a tag like `v0.7.0-animate.8` is pushed, or when run by hand with an explicit tag. Both images carry the same tag and are meant to be deployed together: the frontend from `animate.8` on expects the fork's backend for favorites, recents and nested collections.
+`.github/workflows/publish-frontend.yml` and `publish-backend.yml` push `ghcr.io/<owner>/excalidash-frontend:<tag>` and `ghcr.io/<owner>/excalidash-backend:<tag>` (linux/amd64) when a tag like `v0.7.0-animate.8` is pushed, or when run by hand with an explicit tag. Both images carry the same tag and are meant to be deployed together: the frontend from `animate.8` on expects the fork's backend for favorites, recents and nested collections, and from `animate.9` on for the backup card.
 
-Going back to the upstream backend image is safe for the data (the extra table and column are ignored), but those three features stop working until the fork's backend runs again.
+Going back to the upstream backend image is safe for the data (the extra table and columns are ignored), but those features stop working until the fork's backend runs again; backups then follow `BACKUP_SCHEDULE` again.
 
 ## Build
 

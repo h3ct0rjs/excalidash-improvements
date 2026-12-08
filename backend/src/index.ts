@@ -47,7 +47,7 @@ import {
 import { issueBootstrapSetupCodeIfRequired } from "./auth/bootstrapSetupCode";
 import { internDrawingFiles as internDrawingFilesWithPrisma } from "./fileProcessing";
 import { initS3, isS3Enabled, checkBucketReachable } from "./s3";
-import { startScheduledBackups } from "./backups/scheduler";
+import { createBackupManager, setBackupManager } from "./backups/manager";
 import { runStorageDoctor } from "./server/storageDoctor";
 const backendRoot = path.resolve(__dirname, "../");
 const redactDatabaseUrl = (value: string | undefined): string => {
@@ -675,6 +675,18 @@ registerImportExportRoutes({
   MAX_IMPORT_TOTAL_EXTRACTED_BYTES,
 });
 app.use(errorHandler);
+// Scheduled backups: the environment gives the default schedule, the admin
+// page can change it at runtime (see backups/manager.ts).
+const backupManager = createBackupManager({
+  prisma,
+  databaseUrl: config.databaseUrl,
+  backupDir: config.backups.dir,
+  env: {
+    schedule: config.backups.schedule,
+    retentionDays: config.backups.retentionDays,
+  },
+});
+setBackupManager(backupManager);
 export { app, httpServer };
 const isMain = typeof require !== "undefined" && require.main === module;
 const SNAPSHOT_RETENTION_MS = config.snapshotRetentionMs;
@@ -729,13 +741,7 @@ if (isMain) {
   void (async () => {
     configureSecuritySettings({ maxDataUrlSize: config.fileUploadMaxBytes });
     await configureSqlite();
-    startScheduledBackups({
-      prisma,
-      databaseUrl: config.databaseUrl,
-      schedule: config.backups.schedule,
-      backupDir: config.backups.dir,
-      retentionDays: config.backups.retentionDays,
-    });
+    await backupManager.start();
     httpServer.listen(PORT, config.listenHost, async () => {
       await initializeUploadDir();
       if (config.authMode === "disabled") {

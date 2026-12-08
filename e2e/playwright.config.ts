@@ -1,4 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
+import os from "node:os";
+import path from "node:path";
 
 const FRONTEND_PORT = 26767;
 const BACKEND_PORT = 28000;
@@ -24,11 +26,19 @@ process.env.API_URL = BACKEND_URL;
 export default defineConfig({
   testDir: "./tests",
   testMatch: AUTHENTICATED
-    ? ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts"]
+    ? [
+        "**/auth-workflows.spec.ts",
+        "**/ui-review.spec.ts",
+        "**/admin-backups.spec.ts",
+      ]
     : "**/*.spec.ts",
   testIgnore: AUTHENTICATED
     ? []
-    : ["**/auth-workflows.spec.ts", "**/ui-review.spec.ts"],
+    : [
+        "**/auth-workflows.spec.ts",
+        "**/ui-review.spec.ts",
+        "**/admin-backups.spec.ts",
+      ],
 
   globalSetup: AUTHENTICATED ? "./global-setup-auth" : "./global-setup",
 
@@ -105,6 +115,10 @@ export default defineConfig({
               FRONTEND_URL,
               AUTH_MODE: AUTHENTICATED ? "local" : "disabled",
               S3_BUCKET: "",
+              BACKUP_DIR: path.join(
+                os.tmpdir(),
+                `excalidash-e2e-backups-${mode}`,
+              ),
               CSRF_MAX_REQUESTS: "100000",
               RATE_LIMIT_MAX_REQUESTS: "100000",
               CSRF_SECRET: "e2e-csrf-secret",

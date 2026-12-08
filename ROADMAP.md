@@ -4,18 +4,19 @@ Features planned for this fork, on top of what upstream ExcaliDash already ships
 
 Status: `planned` · `in progress` · `done`
 
-| #   | Feature                   | Scope              | Size | Status  |
-| --- | ------------------------- | ------------------ | ---- | ------- |
-| 1   | Sidebar tree improvements | frontend           | S    | done    |
-| 2   | Command palette (Cmd+K)   | frontend           | S    | done    |
-| 3   | Presentations             | frontend           | L    | planned |
-| 4   | Templates                 | frontend           | S    | planned |
-| 5   | Batch export              | frontend           | M    | planned |
-| 6   | Favorites and recents     | frontend + backend | M    | done    |
-| 7   | Nested collections        | frontend + backend | L    | done    |
-| 8   | Library search            | frontend (editor)  | S    | done    |
-| 9   | Animation export          | frontend           | M    | done    |
-| 10  | Group and shape animation | frontend (editor)  | M    | done    |
+| #   | Feature                             | Scope              | Size | Status  |
+| --- | ----------------------------------- | ------------------ | ---- | ------- |
+| 1   | Sidebar tree improvements           | frontend           | S    | done    |
+| 2   | Command palette (Cmd+K)             | frontend           | S    | done    |
+| 3   | Presentations                       | frontend           | L    | planned |
+| 4   | Templates                           | frontend           | S    | planned |
+| 5   | Batch export                        | frontend           | M    | planned |
+| 6   | Favorites and recents               | frontend + backend | M    | done    |
+| 7   | Nested collections                  | frontend + backend | L    | done    |
+| 8   | Library search                      | frontend (editor)  | S    | done    |
+| 9   | Animation export                    | frontend           | M    | done    |
+| 10  | Group and shape animation           | frontend (editor)  | M    | done    |
+| 11  | Scheduled backups in the admin page | frontend + backend | M    | done    |
 
 The order is the suggested implementation order: frontend-only work first. Items 6 and 7 needed a schema change, so since them the fork also builds and publishes its own backend image.
 
@@ -106,3 +107,14 @@ The Animate panel only knew lines and arrows, so an icon or a box made of severa
 - [x] Every group is one item in the panel; **Pulse** or **Fade in** is written to all its members so it moves as one
 - [x] A single shape can be animated once it is selected
 - [ ] More effects (move along a line as a group, scale, staggered fade in)
+
+## 11. Scheduled backups in the admin page
+
+Scheduled SQLite backups existed upstream, but only through environment variables: changing the schedule meant editing the deployment, and the copies could only be reached from the server's disk.
+
+- [x] "Database backups" card on the Admin page: turn the schedule on or off, pick a frequency (hourly, every 6 or 12 hours, daily, weekly, or a cron expression) and how many days backups are kept
+- [x] The environment variables remain the default until an admin saves settings
+- [x] **Back up now**, and a list of stored backups to download or delete
+- [ ] Restore a backup from the page (today: stop the backend and replace the database file)
+- [ ] Copy backups off the server (S3 or another volume)
+- [ ] Email or other notice when a scheduled backup fails

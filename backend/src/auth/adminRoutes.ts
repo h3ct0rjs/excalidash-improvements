@@ -3,6 +3,7 @@ import { PrismaClient } from "../generated/client";
 import { registerAdminImpersonationRoutes } from "./adminImpersonationRoutes";
 import { registerAdminSettingsRoutes } from "./adminSettingsRoutes";
 import { registerAdminUserRoutes } from "./adminUserRoutes";
+import { registerAdminBackupRoutes } from "../backups/adminBackupRoutes";
 
 export type RegisterAdminRoutesDeps = {
   router: express.Router;
@@ -74,4 +75,5 @@ export const registerAdminRoutes = (deps: RegisterAdminRoutesDeps) => {
   registerAdminSettingsRoutes(deps);
   registerAdminUserRoutes(deps);
   registerAdminImpersonationRoutes(deps);
+  registerAdminBackupRoutes(deps);
 };
