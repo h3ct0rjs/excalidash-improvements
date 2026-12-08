@@ -1,4 +1,5 @@
 import React from "react";
+import { ErrorPage } from "../pages/errors/ErrorPage";
 
 type AuthStatusErrorPanelProps = {
   message: string;
@@ -28,9 +29,6 @@ export const AuthStatusErrorPanel: React.FC<AuthStatusErrorPanelProps> = ({
     return panel;
   }
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
-      {panel}
-    </div>
-  );
+  // Fork: the server could not be reached, so this is the app's "5xx" page.
+  return <ErrorPage detail={message} onRetry={onRetry} />;
 };

@@ -1,10 +1,11 @@
+import { AppErrorBoundary, ErrorPage } from "./pages/errors/ErrorPage";
+import { NotFound } from "./pages/errors/NotFound";
 import { Component, Suspense, lazy } from "react";
 import type { ReactNode } from "react";
 import {
   BrowserRouter as Router,
   Routes,
   Route,
-  Navigate,
   useLocation,
 } from "react-router-dom";
 import { ThemeProvider } from "./context/ThemeContext";
@@ -135,84 +136,87 @@ const EditorRouteContent = () => {
 
 function App() {
   return (
-    <Router>
-      <AuthProvider>
-        <PreferencesProvider>
-          <LocaleProvider>
-            <ThemeProvider>
-              <UploadProvider>
-                <Suspense fallback={<PageLoader />}>
-                  <Routes>
-                    <Route path="/login" element={<Login />} />
-                    <Route path="/register" element={<Register />} />
-                    <Route
-                      path="/reset-password"
-                      element={<PasswordResetRequest />}
-                    />
-                    <Route
-                      path="/reset-password-confirm"
-                      element={<PasswordResetConfirm />}
-                    />
-                    <Route path="/auth-setup" element={<AuthSetupChoice />} />
-                    <Route
-                      path="/"
-                      element={
-                        <ProtectedRoute>
-                          <Dashboard />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/collections"
-                      element={
-                        <ProtectedRoute>
-                          <Dashboard />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/settings"
-                      element={
-                        <ProtectedRoute>
-                          <Settings />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/profile"
-                      element={
-                        <ProtectedRoute>
-                          <Profile />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/admin"
-                      element={
-                        <ProtectedRoute>
-                          <Admin />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/editor/:id"
-                      element={
-                        <ProtectedRoute>
-                          <EditorRoute />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route path="/shared/:id" element={<EditorRoute />} />
-                    <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                </Suspense>
-                <CommandPalette />
-              </UploadProvider>
-            </ThemeProvider>
-          </LocaleProvider>
-        </PreferencesProvider>
-      </AuthProvider>
-    </Router>
+    <AppErrorBoundary>
+      <Router>
+        <AuthProvider>
+          <PreferencesProvider>
+            <LocaleProvider>
+              <ThemeProvider>
+                <UploadProvider>
+                  <Suspense fallback={<PageLoader />}>
+                    <Routes>
+                      <Route path="/login" element={<Login />} />
+                      <Route path="/register" element={<Register />} />
+                      <Route
+                        path="/reset-password"
+                        element={<PasswordResetRequest />}
+                      />
+                      <Route
+                        path="/reset-password-confirm"
+                        element={<PasswordResetConfirm />}
+                      />
+                      <Route path="/auth-setup" element={<AuthSetupChoice />} />
+                      <Route
+                        path="/"
+                        element={
+                          <ProtectedRoute>
+                            <Dashboard />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/collections"
+                        element={
+                          <ProtectedRoute>
+                            <Dashboard />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/settings"
+                        element={
+                          <ProtectedRoute>
+                            <Settings />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/profile"
+                        element={
+                          <ProtectedRoute>
+                            <Profile />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/admin"
+                        element={
+                          <ProtectedRoute>
+                            <Admin />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/editor/:id"
+                        element={
+                          <ProtectedRoute>
+                            <EditorRoute />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route path="/shared/:id" element={<EditorRoute />} />
+                      <Route path="/error" element={<ErrorPage />} />
+                      <Route path="*" element={<NotFound />} />
+                    </Routes>
+                  </Suspense>
+                  <CommandPalette />
+                </UploadProvider>
+              </ThemeProvider>
+            </LocaleProvider>
+          </PreferencesProvider>
+        </AuthProvider>
+      </Router>
+    </AppErrorBoundary>
   );
 }
 

@@ -1,0 +1,362 @@
+/* Fork: pixel-art scenes of the error pages (404 and generic error). Ported
+   from the owner's re:Invent sessions site: the art is built in scene-*.ts,
+   everything that moves is CSS, stepped so it reads as sprite frames. */
+
+/* The scene is the centrepiece: centred, as large as the column allows,
+   but never so tall that the links under it leave a laptop screen.
+   Where the browser can round, the width of the 64-pixel picture snaps
+   so that one art pixel is a whole number of device pixels: steps of
+   64px on a 1x screen, 32px at 2x, a third of 64px at 3x. */
+.px-box {
+  --px-edge: #232f3e;
+  --px-fit: min(
+    100% - 8px,
+    clamp(320px, (100vh - var(--px-rest)) * 1.6, 640px)
+  );
+  /* Height of everything on the screen that is not the scene. */
+  --px-rest: 450px;
+  --px-snap: 64px;
+  width: calc(var(--px-fit) + 8px);
+  flex: none;
+  margin-inline: auto;
+}
+
+.px-box-error {
+  --px-rest: 390px;
+}
+
+@media (min-resolution: 1.5dppx), (-webkit-min-device-pixel-ratio: 1.5) {
+  .px-box {
+    --px-snap: 32px;
+  }
+}
+
+@media (min-resolution: 2.5dppx), (-webkit-min-device-pixel-ratio: 2.5) {
+  .px-box {
+    --px-snap: calc(64px / 3);
+  }
+}
+
+@supports (width: round(down, 100%, 32px)) {
+  .px-box {
+    width: calc(round(down, var(--px-fit), var(--px-snap)) + 8px);
+  }
+}
+
+/* A screen bezel with notched corners, drawn with four hard shadows. */
+.px-frame {
+  margin: 4px;
+  aspect-ratio: 64 / 40;
+  background: #0d1626;
+  box-shadow:
+    0 -4px 0 0 var(--px-edge),
+    0 4px 0 0 var(--px-edge),
+    -4px 0 0 0 var(--px-edge),
+    4px 0 0 0 var(--px-edge);
+}
+
+.px {
+  display: block;
+  width: 100%;
+  height: auto;
+  shape-rendering: crispEdges;
+}
+
+/* ---- Still frame ----
+   This is the picture as drawn, and it is all that phones, touch screens
+   and visitors who asked for reduced motion get: drops in mid-fall, every
+   light on, eyes open (the eyelids are the one thing hidden), the speech
+   bubble fully written. */
+
+.px .r1 {
+  transform: translateY(3px);
+}
+
+.px .r2 {
+  transform: translateY(11px);
+}
+
+.px .r3 {
+  transform: translateY(17px);
+}
+
+.px .lid {
+  opacity: 0;
+}
+
+.px .type {
+  transform-box: fill-box;
+  transform-origin: 100% 50%;
+  transform: scaleX(0);
+}
+
+/* ---- Motion ----
+   Off by default. This one media query is the only place on the site
+   that starts an animation of the pixel art: a wide screen, a mouse or
+   trackpad, and no request for reduced motion. Everything steps, nothing
+   eases, so it reads as sprite frames. */
+
+@media (min-width: 641px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .px .tw {
+    animation: px-twinkle 4.4s steps(1) infinite;
+  }
+
+  .px .tw2 {
+    animation-duration: 5.8s;
+    animation-delay: -2s;
+  }
+
+  .px .tw3 {
+    animation-duration: 7.2s;
+    animation-delay: -4.5s;
+  }
+
+  /* One pixel every three seconds, there and back. */
+  .px .drift {
+    animation: px-drift 12s steps(4, jump-none) infinite alternate;
+  }
+
+  .px .far {
+    animation-duration: 24s;
+  }
+
+  .px .rain {
+    animation: px-rain 5s linear infinite;
+  }
+
+  .px .r2 {
+    animation-delay: -1.7s;
+  }
+
+  .px .r3 {
+    animation-delay: -3.4s;
+  }
+
+  .px .led2 {
+    animation: px-blink 2.4s steps(1) infinite;
+  }
+
+  .px .led3 {
+    animation: px-blink 1.2s steps(1) infinite;
+  }
+
+  .px .led4 {
+    animation: px-blink 3.4s steps(1) -1s infinite;
+  }
+
+  .px .ant {
+    animation: px-blink 2s steps(1) infinite;
+  }
+
+  .px .lid {
+    animation: px-lid 4.6s steps(1) infinite;
+  }
+
+  .px .tap {
+    animation: px-tap 3.2s steps(1) infinite;
+  }
+
+  .px .ask {
+    animation: px-ask 8s steps(1) infinite;
+  }
+
+  .px .bob {
+    animation: px-bob 2.4s steps(1) infinite;
+  }
+
+  .px .glow {
+    animation: px-spark 1.6s steps(1) infinite;
+  }
+
+  .px .spark {
+    animation: px-spark 3.2s steps(1) infinite;
+  }
+
+  .px .sp2 {
+    animation-delay: -2.4s;
+  }
+
+  .px .sp3 {
+    animation-delay: -1.6s;
+  }
+
+  .px .sp4 {
+    animation-delay: -0.8s;
+  }
+
+  /* The bubble types itself once, then holds: one step per glyph of the
+     line (class n<glyphs>, set in scene-error.ts; a line has 1 to 7). */
+  .px .t1 {
+    animation: px-type 2.1s steps(7, end) 0.6s both;
+  }
+
+  .px .t2 {
+    animation: px-type 1.5s steps(5, end) 3s both;
+  }
+
+  .px .type.n1 {
+    animation-timing-function: steps(1, end);
+  }
+
+  .px .type.n2 {
+    animation-timing-function: steps(2, end);
+  }
+
+  .px .type.n3 {
+    animation-timing-function: steps(3, end);
+  }
+
+  .px .type.n4 {
+    animation-timing-function: steps(4, end);
+  }
+
+  .px .type.n5 {
+    animation-timing-function: steps(5, end);
+  }
+
+  .px .type.n6 {
+    animation-timing-function: steps(6, end);
+  }
+
+  .px .type.n7 {
+    animation-timing-function: steps(7, end);
+  }
+  /* The blinking cursor after the error code, and the pause control
+     (both live in PixelErrorPage.astro). */
+  .px-cursor {
+    animation: px-cursor 1.2s steps(1) infinite;
+  }
+
+  .px-page .px-copy .px-pause-row {
+    display: flex;
+  }
+
+  .px-page:has(.px-pause:checked) .px *,
+  .px-page:has(.px-pause:checked) .px-cursor {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes px-cursor {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes px-twinkle {
+  0%,
+  86% {
+    opacity: 1;
+  }
+
+  72% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes px-drift {
+  to {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes px-rain {
+  0% {
+    transform: translateY(-3px);
+    animation-timing-function: steps(11, jump-none);
+  }
+
+  80%,
+  100% {
+    transform: translateY(17px);
+  }
+}
+
+@keyframes px-blink {
+  50% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes px-lid {
+  0% {
+    opacity: 0;
+  }
+
+  94% {
+    opacity: 1;
+  }
+}
+
+@keyframes px-tap {
+  0%,
+  70%,
+  90% {
+    transform: none;
+  }
+
+  60%,
+  80% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes px-ask {
+  0% {
+    opacity: 1;
+  }
+
+  60% {
+    opacity: 0;
+  }
+}
+
+@keyframes px-bob {
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes px-spark {
+  0% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes px-type {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.dark .px-box {
+  --px-edge: #3d4d63;
+}
+
+/* The pause control and the cursor after the error code (PixelErrorPage.tsx).
+   The control only shows where the scene moves: see the motion block above. */
+.px-pause-row {
+  display: none;
+}
+
+.px-cursor {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.1em;
+  margin-left: 0.3em;
+  background: currentColor;
+  vertical-align: -0.2em;
+}
+
+.wizard-mark {
+  flex: none;
+  shape-rendering: crispEdges;
+}
