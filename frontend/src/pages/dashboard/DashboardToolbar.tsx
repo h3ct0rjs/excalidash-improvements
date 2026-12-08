@@ -53,6 +53,8 @@ type DashboardToolbarProps = {
   onBulkMove: (collectionId: string | null) => void;
   onImportDrawings: (files: FileList | null) => void;
   onCreateDrawing: () => void;
+  templatesCollectionId?: string;
+  onCreateFromTemplate?: (template: { id: string; name: string }) => void;
   onViewerActionError: (message: string) => void;
 };
 
@@ -81,6 +83,8 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
   onBulkMove,
   onImportDrawings,
   onCreateDrawing,
+  templatesCollectionId,
+  onCreateFromTemplate,
   onViewerActionError,
 }) => {
   const canModifySelection =
@@ -288,6 +292,8 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
           <NewDrawingControl
             disabled={isTrashView || isSharedView}
             onCreate={onCreateDrawing}
+            templatesCollectionId={templatesCollectionId}
+            onCreateFromTemplate={onCreateFromTemplate}
             canCreate={() => {
               if (
                 isSharedCollection &&

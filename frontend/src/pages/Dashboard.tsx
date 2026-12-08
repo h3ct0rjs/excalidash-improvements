@@ -282,6 +282,8 @@ const DashboardView: React.FC = () => {
         onBulkMove={actions.handleBulkMove}
         onImportDrawings={actions.handleImportDrawings}
         onCreateDrawing={actions.handleCreateDrawing}
+        templatesCollectionId={actions.templatesCollectionId}
+        onCreateFromTemplate={actions.handleCreateFromTemplate}
         onViewerActionError={actions.handleViewerActionError}
       />{" "}
       <div

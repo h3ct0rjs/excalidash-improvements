@@ -9,7 +9,7 @@ Status: `planned` · `in progress` · `done`
 | 1   | Sidebar tree improvements           | frontend           | S    | done    |
 | 2   | Command palette (Cmd+K)             | frontend           | S    | done    |
 | 3   | Presentations                       | frontend           | L    | planned |
-| 4   | Templates                           | frontend           | S    | planned |
+| 4   | Templates                           | frontend           | S    | done    |
 | 5   | Batch export                        | frontend           | M    | planned |
 | 6   | Favorites and recents               | frontend + backend | M    | done    |
 | 7   | Nested collections                  | frontend + backend | L    | done    |
@@ -51,10 +51,13 @@ Use Excalidraw frames as slides. Pairs with the animation panel this fork alread
 
 ## 4. Templates
 
-Start a new drawing from an existing one.
+Start a new drawing from an existing one. A template is any drawing kept in your own top-level collection called **Templates** (create it like any other collection; the name is not case sensitive).
 
-- [ ] A "Templates" collection whose drawings show up in the new-drawing control
-- [ ] Creating from a template reuses the existing duplicate endpoint
+- [x] Once that collection exists, the **New Drawing** button gets a menu listing its drawings
+- [x] Picking one makes a copy with the template's name, in the collection on screen (Unorganized when that is the Templates collection itself), and opens it
+- [x] Creating from a template reuses the existing duplicate endpoint, so the backend is untouched
+- [ ] Templates in the command palette
+- [ ] Templates shared with other users (today each user has their own)
 
 ## 5. Batch export
 

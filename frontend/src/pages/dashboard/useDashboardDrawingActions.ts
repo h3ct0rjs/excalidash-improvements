@@ -5,6 +5,10 @@ import * as api from "../../api";
 import type { Collection, DrawingSummary } from "../../types";
 import type { DrawingSortField, SortDirection } from "../../api";
 import { mutateDashboardDrawings, sortDrawings } from "./useDashboardData";
+import {
+  findTemplatesCollection,
+  templateTargetCollectionId,
+} from "../../utils/templates";
 import { scopePreviewSvgIds } from "../../utils/previewSvg";
 
 const scopeDragPreview = (svg: string | undefined) =>
@@ -117,6 +121,39 @@ export const useDashboardDrawingActions = ({
       navigate(`/editor/${id}`);
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  // Fork: a new drawing that starts as a copy of a template. The copy takes
+  // the template's name and lands in the collection on screen.
+  const templatesCollection = findTemplatesCollection(collections);
+  const handleCreateFromTemplate = async (template: {
+    id: string;
+    name: string;
+  }) => {
+    if (isTrashView || isSharedView || !templatesCollection) return;
+    if (isSharedCollection && currentCollection?.sharedRole !== "edit") {
+      handleViewerActionError("Viewers can't create new drawings");
+      return;
+    }
+    try {
+      const { id } = await mutateDashboardDrawings(
+        async () => {
+          const copy = await api.duplicateDrawing(template.id);
+          return api.updateDrawing(copy.id, {
+            name: template.name,
+            collectionId: templateTargetCollectionId(
+              selectedCollectionId,
+              templatesCollection.id,
+            ),
+          });
+        },
+        { changesExisting: false },
+      );
+      navigate(`/editor/${id}`);
+    } catch (err) {
+      console.error(err);
+      handleViewerActionError("Could not create a drawing from that template");
     }
   };
 
@@ -423,6 +460,8 @@ export const useDashboardDrawingActions = ({
     setShowImportError,
     handleViewerActionError,
     handleCreateDrawing,
+    handleCreateFromTemplate,
+    templatesCollectionId: templatesCollection?.id,
     handleImportDrawings,
     handleRenameDrawing,
     handleDeleteDrawing,
