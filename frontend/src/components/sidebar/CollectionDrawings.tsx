@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Copy, FileText, PenTool, Trash2 } from "lucide-react";
+import { Copy, FileText, PenTool, Star, Trash2 } from "lucide-react";
 import type { Collection, DrawingSummary } from "../../types";
 import * as api from "../../api";
 import { useLocale } from "../../context/useLocale";
@@ -11,6 +11,7 @@ import {
 } from "../../pages/dashboard/useDashboardData";
 import { InlineEditInput } from "../InlineEditInput";
 import { TREE_DRAWING_MIME } from "./treeDrag";
+import { setDrawingFavorite } from "./drawingMarksStore";
 import { CollectionMoveOptions } from "../drawing-card/CollectionMoveOptions";
 
 const MAX_DRAWINGS = 100;
@@ -22,6 +23,10 @@ interface CollectionDrawingsProps {
   /** False for collections the user can only view. */
   canManage: boolean;
   onShowAll: () => void;
+  /** False when subcollections are listed above: "No drawings" would mislead. */
+  showEmptyNote?: boolean;
+  /** Starred drawings; undefined when the backend has no favorites. */
+  favoriteIds?: ReadonlySet<string>;
   /** Called after this list changed a drawing. */
   onChanged?: () => void;
 }
@@ -39,6 +44,8 @@ export const CollectionDrawings: React.FC<CollectionDrawingsProps> = ({
   collections,
   canManage,
   onShowAll,
+  showEmptyNote = true,
+  favoriteIds,
   onChanged,
 }) => {
   const { t } = useLocale();
@@ -129,6 +136,7 @@ export const CollectionDrawings: React.FC<CollectionDrawingsProps> = ({
       {state.status === "error" && note(t("sidebar.drawingsLoadFailed"))}
       {state.status === "ready" &&
         state.drawings.length === 0 &&
+        showEmptyNote &&
         note(t("sidebar.noDrawings"))}
       {state.status === "ready" &&
         state.drawings.map((drawing) =>
@@ -156,7 +164,7 @@ export const CollectionDrawings: React.FC<CollectionDrawingsProps> = ({
                 e.dataTransfer.effectAllowed = "move";
               }}
               onContextMenu={(e) => {
-                if (!canManage) return;
+                if (!canManage && !favoriteIds) return;
                 e.preventDefault();
                 e.stopPropagation();
                 setMenu({ x: e.clientX, y: e.clientY, drawing });
@@ -168,6 +176,13 @@ export const CollectionDrawings: React.FC<CollectionDrawingsProps> = ({
                 className="shrink-0 text-slate-400 dark:text-neutral-500"
               />
               <span className="min-w-0 flex-1 truncate">{drawing.name}</span>
+              {favoriteIds?.has(drawing.id) && (
+                <Star
+                  size={12}
+                  aria-label={t("sidebar.favorites")}
+                  className="shrink-0 fill-amber-400 text-amber-500"
+                />
+              )}
             </Link>
           ),
         )}
@@ -201,68 +216,95 @@ export const CollectionDrawings: React.FC<CollectionDrawingsProps> = ({
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <button
-                type="button"
-                role="menuitem"
-                className="ui-menu-item"
-                onClick={() => {
-                  setRenameValue(menu.drawing.name);
-                  setRenamingId(menu.drawing.id);
-                  setMenu(null);
-                }}
-              >
-                <PenTool size={14} /> {t("sidebar.renameDrawing")}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="ui-menu-item"
-                onClick={() => {
-                  const { id } = menu.drawing;
-                  setMenu(null);
-                  void change(() => api.duplicateDrawing(id));
-                }}
-              >
-                <Copy size={14} /> {t("sidebar.duplicateDrawing")}
-              </button>
-              <div className="ui-menu-separator" />
-              <div className="px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-neutral-500">
-                {t("sidebar.moveDrawing")}
-              </div>
-              <div className="custom-scrollbar max-h-40 overflow-y-auto">
-                <CollectionMoveOptions
-                  collections={collections}
-                  currentCollectionId={menu.drawing.collectionId}
-                  drawingId={menu.drawing.id}
-                  onMoveToCollection={(id, target) => {
-                    if (target !== menu.drawing.collectionId) {
-                      void change(() =>
-                        api.updateDrawing(id, { collectionId: target }),
-                      );
-                    }
+              {favoriteIds && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ui-menu-item"
+                  onClick={() => {
+                    const { drawing } = menu;
+                    setMenu(null);
+                    void setDrawingFavorite(
+                      drawing,
+                      !favoriteIds.has(drawing.id),
+                    );
                   }}
-                  onDone={() => setMenu(null)}
-                  optionClassName="ui-menu-item justify-between"
-                  selectedClassName="ui-menu-item-selected"
-                  unselectedClassName=""
-                  checkSize={12}
-                />
-              </div>
-              <div className="ui-menu-separator" />
-              <button
-                type="button"
-                role="menuitem"
-                className="ui-menu-item ui-menu-item-danger"
-                onClick={() => {
-                  const { id } = menu.drawing;
-                  setMenu(null);
-                  void change(() =>
-                    api.updateDrawing(id, { collectionId: "trash" }),
-                  );
-                }}
-              >
-                <Trash2 size={14} /> {t("sidebar.deleteDrawing")}
-              </button>
+                >
+                  <Star size={14} />{" "}
+                  {t(
+                    favoriteIds.has(menu.drawing.id)
+                      ? "sidebar.removeFavorite"
+                      : "sidebar.addFavorite",
+                  )}
+                </button>
+              )}
+              {canManage && (
+                <>
+                  {favoriteIds && <div className="ui-menu-separator" />}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ui-menu-item"
+                    onClick={() => {
+                      setRenameValue(menu.drawing.name);
+                      setRenamingId(menu.drawing.id);
+                      setMenu(null);
+                    }}
+                  >
+                    <PenTool size={14} /> {t("sidebar.renameDrawing")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ui-menu-item"
+                    onClick={() => {
+                      const { id } = menu.drawing;
+                      setMenu(null);
+                      void change(() => api.duplicateDrawing(id));
+                    }}
+                  >
+                    <Copy size={14} /> {t("sidebar.duplicateDrawing")}
+                  </button>
+                  <div className="ui-menu-separator" />
+                  <div className="px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-neutral-500">
+                    {t("sidebar.moveDrawing")}
+                  </div>
+                  <div className="custom-scrollbar max-h-40 overflow-y-auto">
+                    <CollectionMoveOptions
+                      collections={collections}
+                      currentCollectionId={menu.drawing.collectionId}
+                      drawingId={menu.drawing.id}
+                      onMoveToCollection={(id, target) => {
+                        if (target !== menu.drawing.collectionId) {
+                          void change(() =>
+                            api.updateDrawing(id, { collectionId: target }),
+                          );
+                        }
+                      }}
+                      onDone={() => setMenu(null)}
+                      optionClassName="ui-menu-item justify-between"
+                      selectedClassName="ui-menu-item-selected"
+                      unselectedClassName=""
+                      checkSize={12}
+                    />
+                  </div>
+                  <div className="ui-menu-separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ui-menu-item ui-menu-item-danger"
+                    onClick={() => {
+                      const { id } = menu.drawing;
+                      setMenu(null);
+                      void change(() =>
+                        api.updateDrawing(id, { collectionId: "trash" }),
+                      );
+                    }}
+                  >
+                    <Trash2 size={14} /> {t("sidebar.deleteDrawing")}
+                  </button>
+                </>
+              )}
             </div>
           </div>,
           document.body,

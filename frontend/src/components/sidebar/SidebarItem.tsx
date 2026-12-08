@@ -18,6 +18,8 @@ interface SidebarItemProps {
   onEditCommit?: () => void;
   onEditCancel?: () => void;
   onDrop?: (e: React.DragEvent, collectionId: string | null) => void;
+  /** Set to let the row be dragged, e.g. a collection onto another one. */
+  onDragStart?: (e: React.DragEvent) => void;
 }
 
 export const SidebarItem: React.FC<SidebarItemProps> = ({
@@ -36,6 +38,7 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
   onEditCommit,
   onEditCancel,
   onDrop,
+  onDragStart,
 }) => {
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -72,6 +75,8 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
             }}
             onDoubleClick={onDoubleClick}
             onContextMenu={onContextMenu}
+            draggable={onDragStart ? true : undefined}
+            onDragStart={onDragStart}
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragOver(true);

@@ -127,6 +127,9 @@ export const registerExcalidashExportRoute = (
           folder:
             folderByCollectionId.get(collection.id) ||
             sanitizePathSegment(collection.name, "Collection"),
+          parentId: isTrashCollectionId(collection.id, req.user!.id)
+            ? null
+            : collection.parentId,
           createdAt: collection.createdAt.toISOString(),
           updatedAt: collection.updatedAt.toISOString(),
         }))

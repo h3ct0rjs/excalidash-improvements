@@ -11,13 +11,13 @@ Status: `planned` · `in progress` · `done`
 | 3   | Presentations             | frontend           | L    | planned |
 | 4   | Templates                 | frontend           | S    | planned |
 | 5   | Batch export              | frontend           | M    | planned |
-| 6   | Favorites and recents     | frontend + backend | M    | planned |
-| 7   | Nested collections        | frontend + backend | L    | planned |
+| 6   | Favorites and recents     | frontend + backend | M    | done    |
+| 7   | Nested collections        | frontend + backend | L    | done    |
 | 8   | Library search            | frontend (editor)  | S    | done    |
 | 9   | Animation export          | frontend           | M    | done    |
 | 10  | Group and shape animation | frontend (editor)  | M    | done    |
 
-The order is the suggested implementation order: frontend-only work first, since the cluster runs the upstream backend image. Items 6 and 7 need a schema change, which means building and publishing a backend image from this fork as well.
+The order is the suggested implementation order: frontend-only work first. Items 6 and 7 needed a schema change, so since them the fork also builds and publishes its own backend image.
 
 ## 1. Sidebar tree improvements
 
@@ -62,16 +62,25 @@ Start a new drawing from an existing one.
 
 ## 6. Favorites and recents
 
-- [ ] Star a drawing; starred drawings listed at the top of the sidebar (new field on `Drawing`, migration)
-- [ ] Recently opened drawings in the sidebar (can start client-side only)
-- [ ] Backend image built and published from this fork
+Stars and "recently opened" are per user and stored on the server (`DrawingMark` table, `/drawing-marks` routes), so they follow the user across browsers and also work for drawings shared with them.
+
+- [x] Star a drawing from its dashboard card, its context menu or the sidebar tree; starred drawings are listed at the top of the sidebar
+- [x] The five most recently opened drawings are listed in the sidebar
+- [x] Trashed drawings, and drawings no longer shared with the user, drop out of both lists
+- [x] Backend image built and published from this fork (`publish-backend.yml`)
+- [ ] Star toggle inside the editor
+- [ ] Favorites in backups (a restored account starts without stars)
 
 ## 7. Nested collections
 
-- [ ] `parentId` on `Collection`, with a migration
-- [ ] Sidebar tree renders several levels
-- [ ] Sharing and trash rules for nested collections
-- [ ] Moving a collection into another one
+- [x] `parentId` on `Collection`, with a migration; up to 6 levels
+- [x] Sidebar tree renders several levels; "Move to" menus show the tree
+- [x] New Subcollection, and moving a collection with its menu or by dragging it onto another one (onto the Collections heading for the top level)
+- [x] Deleting a collection moves its subcollections up one level and its drawings to Unorganized, as before
+- [x] Sharing: a share covers the drawings of that one collection, not its subcollections; a recipient sees shared collections as a flat list
+- [x] Backups keep the tree (`parentId` in the manifest)
+- [ ] Selecting a collection on the dashboard also showing the drawings of its subcollections
+- [ ] Sharing a whole subtree
 
 ## 8. Library search
 

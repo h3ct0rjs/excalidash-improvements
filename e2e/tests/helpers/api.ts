@@ -111,6 +111,7 @@ export interface DrawingRecord {
 export interface CollectionRecord {
   id: string;
   name: string;
+  parentId?: string | null;
   createdAt?: number | string;
 }
 
@@ -267,6 +268,7 @@ export async function listDrawings(
 export async function createCollection(
   request: APIRequestContext,
   name: string,
+  parentId?: string,
 ): Promise<CollectionRecord> {
   const headers = await withCsrfHeaders(request, {
     "Content-Type": "application/json",
@@ -274,7 +276,7 @@ export async function createCollection(
 
   let response = await request.post(`${API_URL}/collections`, {
     headers,
-    data: { name },
+    data: parentId ? { name, parentId } : { name },
   });
 
   if (!response.ok() && response.status() === 403) {
@@ -284,7 +286,7 @@ export async function createCollection(
     });
     response = await request.post(`${API_URL}/collections`, {
       headers: retryHeaders,
-      data: { name },
+      data: parentId ? { name, parentId } : { name },
     });
   }
 

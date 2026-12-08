@@ -38,6 +38,8 @@ export const excalidashManifestSchemaV1 = z.object({
       id: z.string().min(1),
       name: z.string(),
       folder: z.string().min(1),
+      // Fork: nested collections. Absent in backups from upstream.
+      parentId: z.string().min(1).nullable().optional(),
       createdAt: z.string().optional(),
       updatedAt: z.string().optional(),
     }),

@@ -1,6 +1,15 @@
 import express from "express";
 import { DashboardRouteDeps } from "./types";
-import { getUserTrashCollectionId, isTrashCollectionId } from "./trash";
+import {
+  getUserTrashCollectionId,
+  isTrashCollectionId,
+  TRASH_COLLECTION_PREFIX,
+} from "./trash";
+import {
+  checkParent,
+  MAX_COLLECTION_DEPTH,
+  type ParentProblem,
+} from "./collectionTree";
 
 export const registerCollectionRoutes = (
   app: express.Express,
@@ -27,6 +36,47 @@ export const registerCollectionRoutes = (
       console.error("Failed to revalidate live collection access:", error);
     }
   };
+
+  // The user's own collections as tree nodes, Trash left out: it never nests.
+  const loadOwnedTree = async (userId: string) =>
+    (
+      await prisma.collection.findMany({
+        where: { userId },
+        select: { id: true, parentId: true },
+      })
+    ).filter(
+      (node) =>
+        node.id !== "trash" && !node.id.startsWith(TRASH_COLLECTION_PREFIX),
+    );
+
+  // Reads `parentId` from a request body: undefined when absent, otherwise
+  // null (top level) or an id. Anything else is a validation error.
+  const readParentId = (
+    body: unknown,
+  ): { ok: true; value: string | null | undefined } | { ok: false } => {
+    const raw = (body as { parentId?: unknown } | undefined)?.parentId;
+    if (raw === undefined) return { ok: true, value: undefined };
+    if (raw === null) return { ok: true, value: null };
+    if (typeof raw === "string" && raw.length > 0 && raw.length <= 200) {
+      return { ok: true, value: raw };
+    }
+    return { ok: false };
+  };
+
+  const respondWithParentProblem = (
+    res: express.Response,
+    problem: ParentProblem,
+  ) =>
+    res.status(problem === "not_found" ? 404 : 400).json({
+      error:
+        problem === "not_found" ? "Collection not found" : "Validation error",
+      message:
+        problem === "not_found"
+          ? "Parent collection not found"
+          : problem === "cycle"
+            ? "A collection cannot be moved into itself or one of its subcollections"
+            : `Collections can be nested at most ${MAX_COLLECTION_DEPTH} levels deep`,
+    });
 
   // GET /collections — returns owned collections + collections shared with user
   app.get(
@@ -57,6 +107,7 @@ export const registerCollectionRoutes = (
                 ...c,
                 id: "trash",
                 name: "Trash",
+                parentId: null,
                 sharedRole: null,
                 isOwner: true,
                 isShared: false,
@@ -82,6 +133,8 @@ export const registerCollectionRoutes = (
       });
       const sharedCollections = sharedEntries.map((s) => ({
         ...s.collection,
+        // The tree belongs to the owner; a recipient sees a flat list.
+        parentId: null,
         sharedRole: s.role,
         isOwner: false,
       }));
@@ -105,9 +158,26 @@ export const registerCollectionRoutes = (
         });
       }
 
+      const parent = readParentId(req.body);
+      if (!parent.ok) {
+        return res.status(400).json({
+          error: "Validation error",
+          message: "parentId must be a collection id or null",
+        });
+      }
+      const parentId = parent.value ?? null;
+      if (parentId) {
+        const problem = checkParent(
+          await loadOwnedTree(req.user.id),
+          null,
+          parentId,
+        );
+        if (problem) return respondWithParentProblem(res, problem);
+      }
+
       const sanitizedName = sanitizeText(parsed.data, 100);
       const newCollection = await prisma.collection.create({
-        data: { name: sanitizedName, userId: req.user.id },
+        data: { name: sanitizedName, userId: req.user.id, parentId },
       });
       return res.json({ ...newCollection, sharedRole: null, isOwner: true });
     }),
@@ -133,18 +203,38 @@ export const registerCollectionRoutes = (
       if (!existing)
         return res.status(404).json({ error: "Collection not found" });
 
-      const parsed = collectionNameSchema.safeParse(req.body.name);
-      if (!parsed.success) {
+      // A rename, a move, or both. Older clients send only `name`.
+      const data: { name?: string; parentId?: string | null } = {};
+      const parent = readParentId(req.body);
+      if (!parent.ok) {
         return res.status(400).json({
           error: "Validation error",
-          message: "Collection name must be between 1 and 100 characters",
+          message: "parentId must be a collection id or null",
         });
       }
+      if (req.body?.name !== undefined || parent.value === undefined) {
+        const parsed = collectionNameSchema.safeParse(req.body?.name);
+        if (!parsed.success) {
+          return res.status(400).json({
+            error: "Validation error",
+            message: "Collection name must be between 1 and 100 characters",
+          });
+        }
+        data.name = sanitizeText(parsed.data, 100);
+      }
+      if (parent.value !== undefined) {
+        const problem = checkParent(
+          await loadOwnedTree(req.user.id),
+          id,
+          parent.value,
+        );
+        if (problem) return respondWithParentProblem(res, problem);
+        data.parentId = parent.value;
+      }
 
-      const sanitizedName = sanitizeText(parsed.data, 100);
       await prisma.collection.updateMany({
         where: { id, userId: req.user.id },
-        data: { name: sanitizedName },
+        data,
       });
       const updated = await prisma.collection.findFirst({
         where: { id, userId: req.user.id },
@@ -185,6 +275,11 @@ export const registerCollectionRoutes = (
         prisma.drawing.updateMany({
           where: { collectionId: id, userId: req.user.id },
           data: { collectionId: null },
+        }),
+        // Subcollections survive: they move up to where this one was.
+        prisma.collection.updateMany({
+          where: { parentId: id, userId: req.user.id },
+          data: { parentId: collection.parentId },
         }),
         prisma.collectionShare.deleteMany({ where: { collectionId: id } }),
         prisma.collection.deleteMany({ where: { id, userId: req.user.id } }),

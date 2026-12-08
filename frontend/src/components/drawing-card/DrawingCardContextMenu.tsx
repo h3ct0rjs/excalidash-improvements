@@ -9,6 +9,7 @@ import {
   HardDrive,
   Loader2,
   PenTool,
+  Star,
   Trash2,
 } from "lucide-react";
 import type { Collection, DrawingSummary } from "../../types";
@@ -25,6 +26,9 @@ interface DrawingCardContextMenuProps {
   exportError: string | null;
   showMoveSubmenu: boolean;
   onShowMoveSubmenu: (show: boolean) => void;
+  /** Null hides the entry: trash, or a backend without favorites. */
+  isFavorite: boolean | null;
+  onToggleFavorite: () => void;
   onClose: () => void;
   onRename: () => void;
   onMoveToCollection: (id: string, collectionId: string | null) => void;
@@ -48,6 +52,8 @@ export const DrawingCardContextMenu: React.FC<DrawingCardContextMenuProps> = ({
   exportError,
   showMoveSubmenu,
   onShowMoveSubmenu,
+  isFavorite,
+  onToggleFavorite,
   onClose,
   onRename,
   onMoveToCollection,
@@ -95,6 +101,12 @@ export const DrawingCardContextMenu: React.FC<DrawingCardContextMenuProps> = ({
         style={{ top: position.y, left: position.x }}
         onClick={(e) => e.stopPropagation()}
       >
+        {isFavorite !== null ? (
+          <button onClick={onToggleFavorite} className="ui-menu-item">
+            <Star size={14} />{" "}
+            {isFavorite ? "Remove from favorites" : "Add to favorites"}
+          </button>
+        ) : null}
         {!isTrash &&
         (!isShared ||
           drawing.accessLevel === "edit" ||

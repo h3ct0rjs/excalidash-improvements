@@ -2,6 +2,10 @@ import React from "react";
 import { Check } from "lucide-react";
 import clsx from "clsx";
 import type { Collection } from "../../types";
+import {
+  buildCollectionTree,
+  flattenCollectionTree,
+} from "../../utils/collectionTree";
 
 interface CollectionMoveOptionsProps {
   collections: Collection[];
@@ -45,22 +49,27 @@ export const CollectionMoveOptions: React.FC<CollectionMoveOptionsProps> = ({
       >
         Unorganized {currentCollectionId === null && <Check size={checkSize} />}
       </button>
-      {collections.map((collection) => (
-        <button
-          key={collection.id}
-          data-testid={`collection-option-${collection.id}`}
-          onClick={() => moveToCollection(collection.id)}
-          className={clsx(
-            optionClassName,
-            currentCollectionId === collection.id
-              ? selectedClassName
-              : unselectedClassName,
-          )}
-        >
-          <span className="truncate">{collection.name}</span>
-          {currentCollectionId === collection.id && <Check size={checkSize} />}
-        </button>
-      ))}
+      {flattenCollectionTree(buildCollectionTree(collections)).map(
+        ({ collection, depth }) => (
+          <button
+            key={collection.id}
+            style={depth ? { paddingLeft: 10 + depth * 12 } : undefined}
+            data-testid={`collection-option-${collection.id}`}
+            onClick={() => moveToCollection(collection.id)}
+            className={clsx(
+              optionClassName,
+              currentCollectionId === collection.id
+                ? selectedClassName
+                : unselectedClassName,
+            )}
+          >
+            <span className="truncate">{collection.name}</span>
+            {currentCollectionId === collection.id && (
+              <Check size={checkSize} />
+            )}
+          </button>
+        ),
+      )}
     </>
   );
 };

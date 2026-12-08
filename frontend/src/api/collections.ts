@@ -13,8 +13,22 @@ export const getCollections = async () => {
   return response.data;
 };
 
-export const createCollection = async (name: string) => {
-  const response = await api.post<Collection>("/collections", { name });
+export const createCollection = async (
+  name: string,
+  parentId?: string | null,
+) => {
+  const response = await api.post<Collection>("/collections", {
+    name,
+    ...(parentId ? { parentId } : {}),
+  });
+  return response.data;
+};
+
+/** Fork: puts a collection inside another one, or at the top level (null). */
+export const moveCollection = async (id: string, parentId: string | null) => {
+  const response = await api.put<Collection>(`/collections/${id}`, {
+    parentId,
+  });
   return response.data;
 };
 

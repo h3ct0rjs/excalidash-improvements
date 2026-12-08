@@ -11,6 +11,14 @@ import {
 } from "lucide-react";
 import type { Collection } from "../types";
 import clsx from "clsx";
+import { toast } from "sonner";
+import * as api from "../api";
+import { getApiErrorMessage } from "../utils/getApiErrorMessage";
+import {
+  buildCollectionTree,
+  collectionAncestorIds,
+  type CollectionTreeNode,
+} from "../utils/collectionTree";
 import { ConfirmModal } from "./ConfirmModal";
 import { ShareCollectionModal } from "./ShareCollectionModal";
 import { Logo } from "./Logo";
@@ -18,7 +26,14 @@ import { useAuth } from "../context/AuthContext";
 import { displayFontFamily } from "../utils/displayFont";
 import { SidebarItem } from "./sidebar/SidebarItem";
 import { CollectionDrawings } from "./sidebar/CollectionDrawings";
-import { TREE_DRAWING_MIME, moveTreeDrawing } from "./sidebar/treeDrag";
+import {
+  TREE_COLLECTION_MIME,
+  TREE_DRAWING_MIME,
+  moveTreeDrawing,
+} from "./sidebar/treeDrag";
+import { notifyCollectionsChanged } from "./sidebar/collectionEvents";
+import { useDrawingMarks } from "./sidebar/drawingMarksStore";
+import { MarkedDrawings } from "./sidebar/MarkedDrawings";
 import {
   readExpandedCollections,
   writeExpandedCollections,
@@ -43,8 +58,12 @@ interface SidebarProps {
   onDrawingsChanged?: () => void;
 }
 
+/** Pixels a collection is shifted right for each level it is nested. */
+const INDENT = 14;
+const RECENTS_SHOWN = 5;
+
 export const Sidebar: React.FC<SidebarProps> = ({
-  collections,
+  collections: pageCollections,
   selectedCollectionId,
   onSelectCollection,
   onCreateCollection,
@@ -55,7 +74,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { logout, user, authEnabled } = useAuth();
   const { t } = useLocale();
+  // The page owns the list, but the sidebar also changes it on its own
+  // (subcollections, moves) on pages that never reload it. It keeps a copy
+  // that follows the page and that it can refresh itself.
+  const [collections, setCollections] = useState(pageCollections);
+  useEffect(() => setCollections(pageCollections), [pageCollections]);
+  const reloadCollections = async () => {
+    try {
+      const next = await api.getCollections();
+      setCollections(next.filter((c) => c.id !== "trash"));
+    } catch (error) {
+      console.error("Failed to reload collections:", error);
+    }
+    notifyCollectionsChanged();
+  };
+  const marks = useDrawingMarks(user?.id ?? null);
   const [isCreating, setIsCreating] = useState(false);
+  // Set while the "new collection" field belongs to a subcollection.
+  const [creatingParentId, setCreatingParentId] = useState<string | null>(null);
   const [newCollectionName, setNewCollectionName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -76,12 +112,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setExpandedIds(next);
     writeExpandedCollections(next);
   };
+  const expand = (ids: string[]) => {
+    const next = new Set([...expandedIds, ...ids]);
+    setExpandedIds(next);
+    writeExpandedCollections(next);
+  };
+  const tree = buildCollectionTree(
+    collections.filter((c) => c.name !== "Trash"),
+  );
+  const moveCollection = async (id: string, parentId: string | null) => {
+    const current = collections.find((c) => c.id === id);
+    if (!current || id === parentId) return;
+    if ((current.parentId ?? null) === parentId) return;
+    try {
+      await api.moveCollection(id, parentId);
+      if (parentId) {
+        expand([parentId, ...collectionAncestorIds(collections, parentId)]);
+      }
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, t("sidebar.moveCollectionFailed")));
+    }
+    await reloadCollections();
+  };
   const moveTargets = collections.filter(
     (c) => c.name !== "Trash" && c.isOwner !== false,
   );
   // Drawings dragged out of the tree are moved here; anything else (cards,
   // files) is the page's business.
   const handleDrop = (e: React.DragEvent, collectionId: string | null) => {
+    const treeCollectionId = e.dataTransfer.getData(TREE_COLLECTION_MIME);
+    if (treeCollectionId) {
+      e.preventDefault();
+      e.stopPropagation();
+      // Only another collection takes a collection; Unorganized and Trash
+      // hold drawings.
+      const target = collections.find((c) => c.id === collectionId);
+      if (target && target.isOwner !== false && target.name !== "Trash") {
+        void moveCollection(treeCollectionId, target.id);
+      }
+      return;
+    }
     const treeDrawingId = e.dataTransfer.getData(TREE_DRAWING_MIME);
     if (!treeDrawingId) {
       onDrop?.(e, collectionId);
@@ -98,14 +168,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
     document.addEventListener("click", handleClickOutside);
     return () => document.removeEventListener("click", handleClickOutside);
   }, []);
+  const closeCreate = () => {
+    setNewCollectionName("");
+    setIsCreating(false);
+    setCreatingParentId(null);
+  };
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (newCollectionName.trim()) {
-      onCreateCollection(newCollectionName);
-      setNewCollectionName("");
-      setIsCreating(false);
+    const name = newCollectionName.trim();
+    if (!name) return;
+    const parentId = creatingParentId;
+    closeCreate();
+    if (!parentId) {
+      onCreateCollection(name);
+      return;
     }
+    api
+      .createCollection(name, parentId)
+      .catch((error) =>
+        toast.error(
+          getApiErrorMessage(error, t("sidebar.createCollectionFailed")),
+        ),
+      )
+      .finally(() => void reloadCollections());
   };
+  const createForm = (placeholder: string) => (
+    <form
+      onSubmit={handleCreateSubmit}
+      className="mb-2 pl-3 pr-2"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1 dark:bg-neutral-800">
+        <Folder
+          size={18}
+          className="shrink-0 text-slate-400 dark:text-neutral-500"
+        />
+        <input
+          autoFocus
+          type="text"
+          value={newCollectionName}
+          onChange={(e) => setNewCollectionName(e.target.value)}
+          placeholder={placeholder}
+          aria-label="Collection name"
+          className="ui-input min-w-0 w-full py-1.5 font-medium"
+          onBlur={() => !newCollectionName && closeCreate()}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") closeCreate();
+          }}
+        />
+      </div>
+    </form>
+  );
   const handleEditCommit = () => {
     const id = editingId;
     const trimmed = editName.trim();
@@ -125,6 +238,121 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const handleBackgroundContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     setContextMenu({ x: e.clientX, y: e.clientY, type: "background" });
+  };
+  const renderCollection = (node: CollectionTreeNode): React.ReactNode => {
+    const { collection, depth, children } = node;
+    const isOwned = collection.isOwner !== false;
+    const isExpanded = expandedIds.has(collection.id);
+    const toggleLabel = t(
+      isExpanded ? "sidebar.collapseCollection" : "sidebar.expandCollection",
+    );
+    const indent = { paddingLeft: depth * INDENT };
+    return (
+      <React.Fragment key={collection.id}>
+        <div style={indent} data-testid={`collection-row-${collection.id}`}>
+          <SidebarItem
+            id={collection.id}
+            leadingAction={
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                aria-label={toggleLabel}
+                aria-controls={`collection-drawings-${collection.id}`}
+                title={toggleLabel}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleExpanded(collection.id);
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-900 dark:text-neutral-500 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
+              >
+                {isExpanded ? (
+                  <Minus size={13} strokeWidth={2.5} />
+                ) : (
+                  <Plus size={13} strokeWidth={2.5} />
+                )}
+              </button>
+            }
+            icon={
+              selectedCollectionId === collection.id ? (
+                <FolderOpen size={18} />
+              ) : (
+                <Folder size={18} />
+              )
+            }
+            label={collection.name}
+            isActive={selectedCollectionId === collection.id}
+            onClick={() => onSelectCollection(collection.id)}
+            onDoubleClick={() => {
+              setEditingId(collection.id);
+              setEditName(collection.name);
+            }}
+            onContextMenu={(e) => handleItemContextMenu(e, collection.id)}
+            isEditing={editingId === collection.id}
+            editValue={editName}
+            onEditChange={setEditName}
+            onEditCommit={handleEditCommit}
+            onEditCancel={() => setEditingId(null)}
+            onDrop={isOwned ? handleDrop : onDrop}
+            onDragStart={
+              isOwned
+                ? (e) => {
+                    e.dataTransfer.setData(TREE_COLLECTION_MIME, collection.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }
+                : undefined
+            }
+            extraAction={
+              <div className="flex items-center gap-1">
+                {/* Shared indicator — only for owned collections that have been shared */}
+                {isOwned && collection.isShared && (
+                  <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400">
+                    {t("sidebar.shared")}
+                  </span>
+                )}
+                {/* Only show roles for collections shared with this user. */}
+                {!isOwned && (
+                  <span
+                    className={clsx(
+                      "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold",
+                      collection.sharedRole === "edit"
+                        ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
+                        : "bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800",
+                    )}
+                  >
+                    {collection.sharedRole === "edit"
+                      ? t("sidebar.editor")
+                      : t("sidebar.viewer")}
+                  </span>
+                )}
+              </div>
+            }
+          />
+        </div>
+        {isCreating && creatingParentId === collection.id && (
+          <div style={{ paddingLeft: (depth + 1) * INDENT }}>
+            {createForm(t("sidebar.subcollectionPlaceholder"))}
+          </div>
+        )}
+        {isExpanded && (
+          <>
+            {children.map(renderCollection)}
+            <div style={indent}>
+              <CollectionDrawings
+                collectionId={collection.id}
+                collections={moveTargets}
+                canManage={isOwned}
+                showEmptyNote={children.length === 0}
+                favoriteIds={marks.supported ? marks.favoriteIds : undefined}
+                onChanged={onDrawingsChanged}
+                onShowAll={() => onSelectCollection(collection.id)}
+              />
+            </div>
+          </>
+        )}
+      </React.Fragment>
+    );
   };
   return (
     <>
@@ -201,14 +429,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onDrop={handleDrop}
             />
           </div>
+          <MarkedDrawings
+            kind="favorites"
+            drawings={marks.favorites}
+            favoriteIds={marks.favoriteIds}
+          />
+          <MarkedDrawings
+            kind="recents"
+            drawings={marks.recents.slice(0, RECENTS_SHOWN)}
+            favoriteIds={marks.favoriteIds}
+          />
           <div className="space-y-1">
-            <div className="flex items-center justify-between px-6 pb-2 group/header">
+            <div
+              className="flex items-center justify-between px-6 pb-2 group/header"
+              data-testid="collections-header"
+              onDragOver={(e) => {
+                // Dropping a collection on the heading takes it to the top level.
+                if (e.dataTransfer.types.includes(TREE_COLLECTION_MIME)) {
+                  e.preventDefault();
+                }
+              }}
+              onDrop={(e) => {
+                const id = e.dataTransfer.getData(TREE_COLLECTION_MIME);
+                if (!id) return;
+                e.preventDefault();
+                e.stopPropagation();
+                void moveCollection(id, null);
+              }}
+            >
               <span className="text-xs font-semibold text-slate-400 dark:text-neutral-500">
                 {t("sidebar.collections")}
               </span>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
+                  setCreatingParentId(null);
                   setIsCreating(true);
                 }}
                 className="ui-icon-button h-7 w-7 border-transparent bg-transparent text-slate-400 shadow-none opacity-70 hover:opacity-100 group-hover/header:opacity-100 dark:border-transparent dark:bg-transparent dark:text-neutral-500 dark:shadow-none"
@@ -217,135 +472,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Plus size={14} strokeWidth={2.5} />
               </button>
             </div>
-            {isCreating && (
-              <form
-                onSubmit={handleCreateSubmit}
-                className="mb-2 pl-3 pr-2"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1 dark:bg-neutral-800">
-                  <Folder
-                    size={18}
-                    className="shrink-0 text-slate-400 dark:text-neutral-500"
-                  />
-                  <input
-                    autoFocus
-                    type="text"
-                    value={newCollectionName}
-                    onChange={(e) => setNewCollectionName(e.target.value)}
-                    placeholder={t("sidebar.newCollectionPlaceholder")}
-                    aria-label="Collection name"
-                    className="ui-input min-w-0 w-full py-1.5 font-medium"
-                    onBlur={() => !newCollectionName && setIsCreating(false)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        setNewCollectionName("");
-                        setIsCreating(false);
-                      }
-                    }}
-                  />
-                </div>
-              </form>
-            )}
-            {collections
-              .filter((c) => c.name !== "Trash")
-              .map((collection) => {
-                const isExpanded = expandedIds.has(collection.id);
-                const toggleLabel = t(
-                  isExpanded
-                    ? "sidebar.collapseCollection"
-                    : "sidebar.expandCollection",
-                );
-                return (
-                  <React.Fragment key={collection.id}>
-                    <SidebarItem
-                      id={collection.id}
-                      leadingAction={
-                        <button
-                          type="button"
-                          aria-expanded={isExpanded}
-                          aria-label={toggleLabel}
-                          aria-controls={`collection-drawings-${collection.id}`}
-                          title={toggleLabel}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpanded(collection.id);
-                          }}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-900 dark:text-neutral-500 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
-                        >
-                          {isExpanded ? (
-                            <Minus size={13} strokeWidth={2.5} />
-                          ) : (
-                            <Plus size={13} strokeWidth={2.5} />
-                          )}
-                        </button>
-                      }
-                      icon={
-                        selectedCollectionId === collection.id ? (
-                          <FolderOpen size={18} />
-                        ) : (
-                          <Folder size={18} />
-                        )
-                      }
-                      label={collection.name}
-                      isActive={selectedCollectionId === collection.id}
-                      onClick={() => onSelectCollection(collection.id)}
-                      onDoubleClick={() => {
-                        setEditingId(collection.id);
-                        setEditName(collection.name);
-                      }}
-                      onContextMenu={(e) =>
-                        handleItemContextMenu(e, collection.id)
-                      }
-                      isEditing={editingId === collection.id}
-                      editValue={editName}
-                      onEditChange={setEditName}
-                      onEditCommit={handleEditCommit}
-                      onEditCancel={() => setEditingId(null)}
-                      onDrop={
-                        collection.isOwner === false ? onDrop : handleDrop
-                      }
-                      extraAction={
-                        <div className="flex items-center gap-1">
-                          {/* Shared indicator — only for owned collections that have been shared */}
-                          {collection.isOwner !== false &&
-                            collection.isShared && (
-                              <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-400">
-                                {t("sidebar.shared")}
-                              </span>
-                            )}
-                          {/* Only show roles for collections shared with this user. */}
-                          {collection.isOwner === false && (
-                            <span
-                              className={clsx(
-                                "shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold",
-                                collection.sharedRole === "edit"
-                                  ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
-                                  : "bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800",
-                              )}
-                            >
-                              {collection.sharedRole === "edit"
-                                ? t("sidebar.editor")
-                                : t("sidebar.viewer")}
-                            </span>
-                          )}
-                        </div>
-                      }
-                    />
-                    {isExpanded && (
-                      <CollectionDrawings
-                        collectionId={collection.id}
-                        collections={moveTargets}
-                        canManage={collection.isOwner !== false}
-                        onChanged={onDrawingsChanged}
-                        onShowAll={() => onSelectCollection(collection.id)}
-                      />
-                    )}
-                  </React.Fragment>
-                );
-              })}
+            {isCreating &&
+              !creatingParentId &&
+              createForm(t("sidebar.newCollectionPlaceholder"))}
+            {tree.map(renderCollection)}
           </div>
         </nav>
         <SidebarFooter
@@ -361,7 +491,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           contextMenu={contextMenu}
           collections={collections}
           onClose={() => setContextMenu(null)}
-          onCreateCollection={() => setIsCreating(true)}
+          onCreateCollection={() => {
+            setCreatingParentId(null);
+            setIsCreating(true);
+          }}
+          onCreateSubcollection={(parentId) => {
+            setNewCollectionName("");
+            setCreatingParentId(parentId);
+            setIsCreating(true);
+          }}
+          onMoveCollection={(id, parentId) => void moveCollection(id, parentId)}
           onRenameCollection={(collection) => {
             setEditingId(collection.id);
             setEditName(collection.name);
@@ -377,7 +516,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         confirmText={t("sidebar.deleteCollection")}
         onConfirm={() => {
           if (collectionToDelete) {
-            onDeleteCollection(collectionToDelete);
+            // The handlers are async; its subcollections move up on the
+            // server, so the tree is read again once the delete is done.
+            void Promise.resolve(onDeleteCollection(collectionToDelete))
+              .catch(() => {})
+              .finally(() => void reloadCollections());
             setCollectionToDelete(null);
           }
         }}

@@ -1,5 +1,5 @@
 import React, { memo, useState, useEffect, useCallback } from "react";
-import { PenTool, Check, Clock } from "lucide-react";
+import { PenTool, Check, Clock, Star } from "lucide-react";
 import type { DrawingSummary, Collection } from "../types";
 import { formatDistanceToNow } from "date-fns";
 import clsx from "clsx";
@@ -12,6 +12,7 @@ import { usePreviewVisibility } from "./drawing-card/usePreviewVisibility";
 import * as api from "../api";
 import { InlineEditInput } from "./InlineEditInput";
 import { preloadEditor } from "../editorRoute";
+import { setDrawingFavorite, useIsFavorite } from "./sidebar/drawingMarksStore";
 
 interface DrawingCardProps {
   drawing: DrawingSummary;
@@ -55,6 +56,18 @@ export const DrawingCard = memo(function DrawingCard({
   const drawing = sharedRole
     ? { ...summary, accessLevel: sharedRole }
     : summary;
+  const isFavorite = useIsFavorite(summary.id);
+  const canStar = isFavorite !== null && !isTrash;
+  const toggleFavorite = () =>
+    void setDrawingFavorite(
+      {
+        id: summary.id,
+        name: summary.name,
+        collectionId: isShared ? null : summary.collectionId,
+        isOwner: !isShared,
+      },
+      !isFavorite,
+    );
   const [isRenaming, setIsRenaming] = useState(false);
   const [showMoveSubmenu, setShowMoveSubmenu] = useState(false);
   const [showCollectionDropdown, setShowCollectionDropdown] = useState(false);
@@ -201,6 +214,34 @@ export const DrawingCard = memo(function DrawingCard({
           </button>
         </div>
 
+        {canStar && (
+          <div
+            className="absolute top-2.5 left-2.5 z-20 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200"
+            style={{ opacity: isFavorite ? 1 : undefined }}
+          >
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleFavorite();
+              }}
+              data-testid={`favorite-drawing-${drawing.id}`}
+              aria-pressed={isFavorite}
+              aria-label={`${isFavorite ? "Remove from favorites" : "Add to favorites"}: ${drawing.name}`}
+              title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+              className="w-6 h-6 rounded-full border-2 flex items-center justify-center shadow-sm bg-white/90 dark:bg-neutral-800/90 backdrop-blur-sm border-slate-300 dark:border-neutral-600 hover:border-slate-800 dark:hover:border-neutral-400"
+            >
+              <Star
+                size={13}
+                className={
+                  isFavorite
+                    ? "fill-amber-400 text-amber-500"
+                    : "text-slate-400 dark:text-neutral-400"
+                }
+              />
+            </button>
+          </div>
+        )}
+
         <div
           ref={previewContainerRef}
           onClick={(e) => !isTrash && onClick(drawing, e)}
@@ -319,6 +360,11 @@ export const DrawingCard = memo(function DrawingCard({
           exportError={exportError}
           showMoveSubmenu={showMoveSubmenu}
           onShowMoveSubmenu={setShowMoveSubmenu}
+          isFavorite={canStar ? isFavorite : null}
+          onToggleFavorite={() => {
+            toggleFavorite();
+            setContextMenu(null);
+          }}
           onClose={() => setContextMenu(null)}
           onRename={() => {
             startRename();

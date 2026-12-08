@@ -29,6 +29,7 @@ model User {
   apiKeys             ApiKey[]
   auditLogs           AuditLog[]
   chatGptConnection   ChatGptConnection?
+  drawingMarks        DrawingMark[]
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 }
@@ -85,12 +86,18 @@ model Collection {
   name      String
   userId    String
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Fork: collections nest. Null means top level. Only the owner sees the
+  // tree; a share covers the drawings of that one collection, not its children.
+  parentId  String?
+  parent    Collection?       @relation("CollectionTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Collection[]      @relation("CollectionTree")
   drawings  Drawing[]
   shares    CollectionShare[]
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
 
   @@index([userId, updatedAt])
+  @@index([parentId])
 }
 
 model Drawing {
@@ -109,12 +116,30 @@ model Drawing {
   linkShares   DrawingLinkShare[]
   snapshots    DrawingSnapshot[]
   agentKeys    ApiKey[]
+  marks        DrawingMark[]
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
   @@index([userId, updatedAt])
   @@index([userId, collectionId, updatedAt])
   @@index([collectionId, updatedAt])
+}
+
+/// Fork: what one user marked on one drawing. A row holds the star
+/// (`favoritedAt`) and the last time that user opened the drawing, so it works
+/// for drawings shared with the user as well as their own.
+model DrawingMark {
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  drawingId    String
+  drawing      Drawing   @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  favoritedAt  DateTime?
+  lastOpenedAt DateTime?
+
+  @@id([userId, drawingId])
+  @@index([userId, favoritedAt])
+  @@index([userId, lastOpenedAt])
+  @@index([drawingId])
 }
 
 model DrawingSnapshot {

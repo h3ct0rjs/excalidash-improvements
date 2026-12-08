@@ -1,3 +1,4 @@
+import { noteDrawingOpened } from "../components/sidebar/drawingMarksStore";
 import "@excalidraw/excalidraw/index.css";
 import * as api from "../api";
 import React, { useCallback, useEffect, useState, useRef } from "react";
@@ -41,7 +42,7 @@ const ExcalidrawEditor: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { theme, toggleTheme } = useTheme();
-  const { user } = useAuth();
+  const { user, authEnabled } = useAuth();
   const [accessLevel, setAccessLevel] = useState<
     "none" | "view" | "edit" | "owner"
   >("none");
@@ -188,6 +189,13 @@ const ExcalidrawEditor: React.FC = () => {
       setIsReady,
     });
   useEditorGridStep({ excalidrawAPI, isReady, gridStep });
+  // Fork: feeds the sidebar's "Recent" list. Signed-out visitors of a shared
+  // link have no list to feed.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!id || !isReady) return;
+    if (authEnabled === false || userId) noteDrawingOpened(id);
+  }, [id, isReady, authEnabled, userId]);
   const persistenceRefs = React.useMemo(
     () => ({
       currentDrawingVersion: currentDrawingVersionRef,

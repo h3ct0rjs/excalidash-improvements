@@ -19,6 +19,7 @@ import {
 } from "./shared";
 import { internDrawingFiles } from "../../fileProcessing";
 import { encodeSnapshotField } from "../../snapshots/snapshotCodec";
+import { checkParent } from "../dashboard/collectionTree";
 const isSafeMulterTempFilename = (value: string): boolean =>
   /^[a-f0-9]{32}$/.test(value);
 const getInlineFileIds = (
@@ -486,6 +487,28 @@ export const registerExcalidashImportRoutes = (
               collectionIdMap.set(c.id, newId);
               collectionsCreated += 1;
               collectionIdConflicts += 1;
+            }
+            // Fork: put the collections back in their tree. A parent that is
+            // missing, or that would make a loop, leaves the collection where
+            // it is rather than failing the import.
+            const ownedTree = await tx.collection.findMany({
+              where: { userId: req.user!.id },
+              select: { id: true, parentId: true },
+            });
+            for (const c of manifest.collections) {
+              if (!c.parentId || c.id === "trash" || c.parentId === "trash") {
+                continue;
+              }
+              const id = collectionIdMap.get(c.id);
+              const parentId = collectionIdMap.get(c.parentId);
+              const node = ownedTree.find((entry) => entry.id === id);
+              if (!id || !parentId || !node) continue;
+              if (checkParent(ownedTree, id, parentId)) continue;
+              await tx.collection.update({
+                where: { id },
+                data: { parentId },
+              });
+              node.parentId = parentId;
             }
             const resolveCollectionId = (
               collectionId: string | null,

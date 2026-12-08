@@ -19,6 +19,8 @@ export interface Collection {
   id: string;
   name: string;
   createdAt: number;
+  /** Fork: the collection this one sits in; null or absent at the top level. */
+  parentId?: string | null;
   sharedRole?: "view" | "edit" | null;
   isOwner?: boolean;
   isShared?: boolean;
@@ -40,4 +42,20 @@ export interface CollectionShareRow {
   role: CollectionShareRole;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Fork: a drawing the user starred or opened recently. */
+export interface DrawingMark {
+  id: string;
+  name: string;
+  collectionId: string | null;
+  isOwner: boolean;
+  updatedAt: number;
+  favoritedAt: number | null;
+  lastOpenedAt: number | null;
+}
+
+export interface DrawingMarks {
+  favorites: DrawingMark[];
+  recents: DrawingMark[];
 }

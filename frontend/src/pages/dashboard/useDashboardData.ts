@@ -11,6 +11,7 @@ import type { Collection, DrawingSummary } from "../../types";
 import { mergeUniqueDrawings } from "./pagination";
 import { invalidateDrawingPreview } from "../../components/drawing-card/previewCache";
 import { invalidatePrefetchedDrawing } from "../../utils/drawingPrefetch";
+import { subscribeCollectionsChanged } from "../../components/sidebar/collectionEvents";
 
 type SelectedCollectionId = string | null | undefined;
 
@@ -423,6 +424,8 @@ export const useDashboardData = ({
 
   useEffect(() => {
     void loadCollections();
+    // The sidebar creates and moves collections without going through here.
+    return subscribeCollectionsChanged(() => void loadCollections());
   }, [loadCollections]);
 
   useEffect(() => {

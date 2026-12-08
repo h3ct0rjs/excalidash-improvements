@@ -18,7 +18,17 @@ Fork of [ZimengXiong/ExcaliDash](https://github.com/ZimengXiong/ExcaliDash) that
 | `frontend/src/pages/editor/animation-export/`, `pages/Editor.tsx`, `pages/editor/EditorView.tsx`  | Export animation dialog: replays the SMIL of the animated SVG export frame by frame and encodes a GIF (`gifenc`) or records a video, for tools such as Google Slides that cannot play an animated SVG                                                                                                                                                                                             |
 | `frontend/Dockerfile`                                                                             | Extra first stage that runs the build script                                                                                                                                                                                                                                                                                                                                                      |
 
-The backend is untouched: animation settings live in each element's `customData`, which the stock backend already stores.
+Animation settings live in each element's `customData`, which the stock backend already stores. The backend differs from upstream only in the additions below.
+
+### Favorites, recents and nested collections
+
+| Path                                                                             | Change                                                                                                                                                                                                                     |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/prisma/schema.prisma`, `migrations/*/20261207000000_*`                  | New `DrawingMark` table (per-user star and last-opened time) and a nullable `Collection.parentId`. Both are additive: the upstream backend still runs against a migrated database and ignores them                         |
+| `backend/src/routes/dashboard/drawingMarkRoutes.ts`                              | `GET /drawing-marks`, `PUT /drawing-marks/:id/favorite`, `POST /drawing-marks/:id/opened`. Kept out of the drawing routes so those, and their caches, stay as upstream has them                                            |
+| `backend/src/routes/dashboard/collections.ts`, `collectionTree.ts`               | `parentId` on create and update (loops and more than 6 levels are rejected); deleting a collection moves its subcollections up. Recipients of a shared collection always get `parentId: null`                              |
+| `backend/src/routes/importExport/`                                               | Backups carry `parentId` and restore the tree                                                                                                                                                                              |
+| `frontend/src/components/sidebar/`, `utils/collectionTree.ts`, `DrawingCard.tsx` | Sidebar: Favorites and Recent lists, nested collections with New Subcollection and Move to, collections draggable onto each other. Cards and tree entries get a star. The frontend hides the stars against a stock backend |
 
 ## CI
 
@@ -26,7 +36,9 @@ The backend is untouched: animation settings live in each element's `customData`
 
 ## Published images
 
-`.github/workflows/publish-frontend.yml` pushes `ghcr.io/<owner>/excalidash-frontend:<tag>` (linux/amd64) when a tag like `v0.6.6-animate.1` is pushed, or when run by hand with an explicit tag. Only the frontend is built here; the backend is the upstream image.
+`.github/workflows/publish-frontend.yml` and `publish-backend.yml` push `ghcr.io/<owner>/excalidash-frontend:<tag>` and `ghcr.io/<owner>/excalidash-backend:<tag>` (linux/amd64) when a tag like `v0.7.0-animate.8` is pushed, or when run by hand with an explicit tag. Both images carry the same tag and are meant to be deployed together: the frontend from `animate.8` on expects the fork's backend for favorites, recents and nested collections.
+
+Going back to the upstream backend image is safe for the data (the extra table and column are ignored), but those three features stop working until the fork's backend runs again.
 
 ## Build
 
