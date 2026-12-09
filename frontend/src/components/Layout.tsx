@@ -1,3 +1,4 @@
+import { APP_NAME } from "../utils/appName";
 import React, { useState, useRef, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
@@ -143,7 +144,7 @@ export const Layout: React.FC<LayoutProps> = ({
                   className="text-xl text-slate-900 dark:text-white mt-1"
                   style={{ fontFamily: displayFontFamily }}
                 >
-                  ExcaliDash
+                  {APP_NAME}
                 </span>
                 <span className="mt-2 text-[10px] font-bold text-red-500">
                   Beta

@@ -4,6 +4,13 @@ Registro de lo que se va añadiendo a este fork, versión por versión, con la m
 
 Cada versión se publica como `ghcr.io/h3ct0rjs/excalidash-frontend` y `excalidash-backend` con la misma etiqueta.
 
+## 0.7.0-animate.13 — 2026-12-08
+
+**ExcaliMagic** (ROADMAP 12)
+
+- La app se llama ahora **ExcaliMagic**: en la barra lateral, la cabecera y el título de las pestañas.
+- El formato de respaldo (`.excalidash`), los correos y los repositorios conservan el nombre ExcaliDash.
+
 ## 0.7.0-animate.12 — 2026-12-08
 
 **Correcciones tras la revisión de presentaciones** (ROADMAP 3)

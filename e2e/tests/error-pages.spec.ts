@@ -59,6 +59,10 @@ test.describe("Error pages", () => {
   }) => {
     await page.goto("/");
     await expect(page.locator("svg.wizard-mark").first()).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /ExcaliMagic/ }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle("ExcaliMagic");
     const icon = await page.request.get("/favicon.svg");
     expect(await icon.text()).toContain("#8f6fe8");
   });

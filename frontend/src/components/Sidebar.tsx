@@ -1,3 +1,4 @@
+import { APP_NAME } from "../utils/appName";
 import React, { useState, useEffect } from "react";
 import {
   LayoutGrid,
@@ -363,7 +364,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             style={{ fontFamily: displayFontFamily }}
           >
             <Logo className="w-10 h-10" />
-            <span className="mt-1">ExcaliDash</span>
+            <span className="mt-1">{APP_NAME}</span>
             <span className="mt-2 font-sans text-xs font-bold text-red-500">
               Beta
             </span>

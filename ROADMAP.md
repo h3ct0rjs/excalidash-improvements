@@ -144,7 +144,7 @@ Scheduled SQLite backups existed upstream, but only through environment variable
 - [x] The app's mark and favicon are the pixel-art wizard of the owner's re:Invent sessions site
 - [x] 404 page for unknown addresses (before, they redirected to the dashboard)
 - [x] Generic error page with the wizard: shown when a page crashes while rendering, when the server cannot be reached, and at `/error`
-- [ ] Rename the app (the wordmark still reads "ExcaliDash")
+- [x] The app is shown as "ExcaliMagic" (wordmark and tab titles; the backup format, emails and repositories keep the name ExcaliDash)
 - [ ] Error pages in Spanish, following the language setting
 - [ ] Security headers on the page itself: nginx sends the Content-Security-Policy and its companions only on `/api` responses, because the locations for `index.html` and static files set their own `add_header`. Inherited from upstream; `index.html` has an inline script that the policy would block, so it needs a nonce or to move to a file
 

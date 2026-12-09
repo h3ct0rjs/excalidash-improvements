@@ -1,3 +1,4 @@
+import { APP_NAME } from "../utils/appName";
 import React, { useState, useEffect } from "react";
 import { Layout } from "../components/Layout";
 import { useNavigate } from "react-router-dom";
@@ -197,7 +198,7 @@ export const Profile: React.FC = () => {
                     Password reset required
                   </p>
                   <p className="text-xs text-amber-800 dark:text-amber-200/80 font-medium mt-0.5">
-                    Change your password below before using ExcaliDash.
+                    Change your password below before using {APP_NAME}.
                   </p>
                 </div>
               )}

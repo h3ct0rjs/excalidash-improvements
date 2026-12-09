@@ -1,3 +1,4 @@
+import { APP_NAME } from "../../utils/appName";
 import React, { useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -11,7 +12,7 @@ import {
 export const NotFound: React.FC = () => {
   useEffect(() => {
     const previous = document.title;
-    document.title = "Page not found - ExcaliDash";
+    document.title = `Page not found - ${APP_NAME}`;
     return () => {
       document.title = previous;
     };
