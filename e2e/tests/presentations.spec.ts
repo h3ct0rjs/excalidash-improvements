@@ -155,6 +155,25 @@ test.describe("Presentations", () => {
       await page.keyboard.press("ArrowLeft");
       await expect(counter).toHaveText("1 / 3");
 
+      // Enter on a focused control presses it; it does not change slide.
+      await show.getByRole("button", { name: "Exit presentation" }).focus();
+      await page.keyboard.press("Tab");
+      await expect(
+        show.getByRole("button", { name: "Next slide" }),
+      ).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(show).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Slides", exact: true }),
+      ).toBeFocused();
+
+      await page.getByRole("button", { name: "Slides", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Slides" })
+        .getByRole("button", { name: "Present", exact: true })
+        .click();
+      await expect(counter).toHaveText("1 / 3");
       await page.keyboard.press("Escape");
       await expect(show).toHaveCount(0);
       // The keys went to the presentation, not to the drawing under it.

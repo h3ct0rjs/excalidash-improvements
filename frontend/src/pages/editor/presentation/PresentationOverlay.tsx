@@ -13,6 +13,8 @@ type PresentationOverlayProps = {
   startIndex: number;
   dark: boolean;
   onExit: () => void;
+  /** Gets the focus back when the presentation ends. */
+  returnFocusRef?: React.RefObject<HTMLElement>;
 };
 
 /**
@@ -25,6 +27,7 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
   startIndex,
   dark,
   onExit,
+  returnFocusRef,
 }) => {
   const [index, setIndex] = useState(() =>
     Math.min(Math.max(0, startIndex), slides.length - 1),
@@ -47,12 +50,34 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const root = rootRef.current;
+      // Browser shortcuts (reload, zoom, ...) keep working.
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const action = presentationKeyAction(event.key);
-      if (!action) return;
-      // The editor underneath must not see the key.
-      event.preventDefault();
+      if (event.key === "Tab") {
+        // Keep the focus on the presentation's own controls.
+        const stops = root
+          ? Array.from(root.querySelectorAll<HTMLElement>("button:enabled"))
+          : [];
+        if (stops.length === 0) return;
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const next = event.shiftKey
+          ? at <= 0
+            ? stops.length - 1
+            : at - 1
+          : at === stops.length - 1
+            ? 0
+            : at + 1;
+        event.preventDefault();
+        stops[next].focus();
+        return;
+      }
+      const onButton =
+        event.target instanceof Element && !!event.target.closest("button");
+      const action = presentationKeyAction(event.key, onButton);
+      // The editor underneath must not see any key.
       event.stopPropagation();
+      if (!action) return;
+      event.preventDefault();
       run(action);
     };
     window.addEventListener("keydown", onKey, true);
@@ -79,6 +104,11 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
     };
   }, [onExit]);
 
+  useEffect(() => {
+    const target = returnFocusRef?.current;
+    return () => target?.focus();
+  }, [returnFocusRef]);
+
   const slide = slides[index];
   if (!slide) return null;
   const button =
@@ -91,6 +121,7 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Presentation"
+      data-presenting=""
       className="group fixed inset-0 z-[300] flex items-center justify-center bg-black outline-none"
     >
       <div

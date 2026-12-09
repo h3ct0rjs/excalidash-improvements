@@ -63,6 +63,8 @@ Use Excalidraw frames as slides. Pairs with the animation panel this fork alread
 - [ ] Transitions between slides
 - [ ] Follow edits made while presenting (today the deck is the drawing as it was when the presentation started)
 - [ ] Add a slide from the panel, from a few layouts
+- [ ] Slides pasted or made from a template keep the order number they had; give them the last place instead
+- [ ] Draw thumbnails only for the rows on screen (large decks)
 
 ## 4. Templates
 
@@ -144,6 +146,7 @@ Scheduled SQLite backups existed upstream, but only through environment variable
 - [x] Generic error page with the wizard: shown when a page crashes while rendering, when the server cannot be reached, and at `/error`
 - [ ] Rename the app (the wordmark still reads "ExcaliDash")
 - [ ] Error pages in Spanish, following the language setting
+- [ ] Security headers on the page itself: nginx sends the Content-Security-Policy and its companions only on `/api` responses, because the locations for `index.html` and static files set their own `add_header`. Inherited from upstream; `index.html` has an inline script that the policy would block, so it needs a nonce or to move to a file
 
 ## Ideas from Excalidraw+
 

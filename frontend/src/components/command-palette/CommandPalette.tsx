@@ -55,6 +55,9 @@ export const CommandPalette: React.FC = () => {
     if (!available) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!isPaletteShortcut(event, isEditorPath(pathname))) return;
+      // Fork: a presentation covers the whole screen; the palette would open
+      // behind it.
+      if (document.querySelector("[data-presenting]")) return;
       event.preventDefault();
       event.stopPropagation();
       setIsOpen((open) => !open);

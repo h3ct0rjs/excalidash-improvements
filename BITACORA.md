@@ -4,6 +4,18 @@ Registro de lo que se va añadiendo a este fork, versión por versión, con la m
 
 Cada versión se publica como `ghcr.io/h3ct0rjs/excalidash-frontend` y `excalidash-backend` con la misma etiqueta.
 
+## 0.7.0-animate.12 — 2026-12-08
+
+**Correcciones tras la revisión de presentaciones** (ROADMAP 3)
+
+- En modo presentación, Enter o Espacio sobre un botón enfocado pulsan ese botón (antes pasaban de diapositiva).
+- El tabulador se queda en los controles de la presentación y, al salir, el foco vuelve al botón **Slides**.
+- La paleta de comandos ya no se abre oculta detrás de la presentación.
+- Las vistas previas del panel solo se redibujan para la diapositiva que cambió.
+- El orden por defecto de los marcos es estable también cuando están escalonados.
+- El panel ya no aparece vacío si se abre antes de que el editor termine de cargar.
+- "Try again" en `/error` lleva al inicio en lugar de recargar la misma página.
+
 ## 0.7.0-animate.11 — 2026-12-08
 
 **Presentaciones** (ROADMAP 3)

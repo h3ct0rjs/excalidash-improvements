@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MutableRefObject } from "react";
 import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
-import { getSlides, slideOrderChanges, slidesSignature } from "./slides";
+import { getSlides, slideOrderChanges, slideRevisions } from "./slides";
 import type { PresentationScene } from "./renderSlide";
 import type { Slide } from "./slides";
 
@@ -18,10 +18,11 @@ type Presenting = {
 export const usePresentation = (
   excalidrawAPIRef: MutableRefObject<any>,
   canEdit: boolean,
+  isReady: boolean,
 ) => {
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [slides, setSlides] = useState<Slide[]>([]);
-  const [revision, setRevision] = useState("");
+  const [revisions, setRevisions] = useState<Record<string, string>>({});
   const [presenting, setPresenting] = useState<Presenting | null>(null);
 
   const getScene = useCallback((): PresentationScene | null => {
@@ -36,18 +37,22 @@ export const usePresentation = (
 
   useEffect(() => {
     const api = excalidrawAPIRef.current;
-    if (!isPanelOpen || !api) return;
+    if (!isPanelOpen || !isReady || !api) return;
     let last: string | null = null;
     const sync = (elements: readonly any[]) => {
-      const signature = slidesSignature(elements);
+      const deck = getSlides(elements);
+      const perSlide = slideRevisions(elements, deck);
+      const signature = perSlide.join("|");
       if (signature === last) return;
       last = signature;
-      setSlides(getSlides(elements));
-      setRevision(signature);
+      setSlides(deck);
+      setRevisions(
+        Object.fromEntries(deck.map((slide, i) => [slide.id, perSlide[i]])),
+      );
     };
     sync(api.getSceneElements());
     return api.onChange((elements: readonly any[]) => sync(elements));
-  }, [excalidrawAPIRef, isPanelOpen]);
+  }, [excalidrawAPIRef, isPanelOpen, isReady]);
 
   const present = useCallback(
     (startIndex: number) => {
@@ -102,7 +107,7 @@ export const usePresentation = (
     openPanel: useCallback(() => setIsPanelOpen(true), []),
     closePanel: useCallback(() => setIsPanelOpen(false), []),
     slides,
-    revision,
+    revisions,
     getScene,
     presenting,
     present,

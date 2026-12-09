@@ -36,7 +36,13 @@ export const ErrorPage: React.FC<ErrorPageProps> = ({
     <button
       type="button"
       className={errorPrimaryLinkClass}
-      onClick={() => (onRetry ? void onRetry() : window.location.reload())}
+      onClick={() => {
+        if (onRetry) void onRetry();
+        // Reloading /error itself would only show this page again.
+        else if (window.location.pathname === "/error")
+          window.location.assign("/");
+        else window.location.reload();
+      }}
     >
       Try again
     </button>

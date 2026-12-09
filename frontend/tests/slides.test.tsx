@@ -84,6 +84,20 @@ describe("getSlides", () => {
   });
 });
 
+describe("default order", () => {
+  it("is the same whatever order the frames come in", () => {
+    // A staircase: each step is under a row high, the ends are not.
+    const stairs = [frame("a", 200, 0), frame("b", 100, 30), frame("c", 0, 60)];
+    const orders = [
+      [0, 1, 2],
+      [2, 1, 0],
+      [1, 2, 0],
+      [1, 0, 2],
+    ].map((order) => ids(order.map((i) => stairs[i])).join());
+    expect(new Set(orders).size).toBe(1);
+  });
+});
+
 describe("slideElements", () => {
   it("is the frame and what it holds", () => {
     const scene = [
@@ -162,6 +176,10 @@ describe("presenting", () => {
     expect(presentationKeyAction("End")).toBe("last");
     expect(presentationKeyAction("Escape")).toBe("exit");
     expect(presentationKeyAction("a")).toBeNull();
+    // On a focused button, Enter and Space press the button.
+    expect(presentationKeyAction("Enter", true)).toBeNull();
+    expect(presentationKeyAction(" ", true)).toBeNull();
+    expect(presentationKeyAction("ArrowRight", true)).toBe("next");
   });
 
   it("stays within the deck", () => {

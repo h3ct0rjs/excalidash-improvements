@@ -392,7 +392,7 @@ const ExcalidrawEditor: React.FC = () => {
   }, []);
 
   const slidesButtonRef = useRef<HTMLButtonElement>(null);
-  const presentation = usePresentation(excalidrawAPI, canEdit);
+  const presentation = usePresentation(excalidrawAPI, canEdit, isReady);
 
   const getAnimationExportScene = useCallback(() => {
     const editor = excalidrawAPI.current;
@@ -468,7 +468,7 @@ const ExcalidrawEditor: React.FC = () => {
         isOpen={presentation.isPanelOpen}
         anchorRef={slidesButtonRef}
         slides={presentation.slides}
-        revision={presentation.revision}
+        revisions={presentation.revisions}
         canEdit={canEdit}
         dark={theme === "dark"}
         getScene={presentation.getScene}
@@ -484,6 +484,7 @@ const ExcalidrawEditor: React.FC = () => {
           startIndex={presentation.presenting.startIndex}
           dark={theme === "dark"}
           onExit={presentation.stopPresenting}
+          returnFocusRef={slidesButtonRef}
         />
       ) : null}
       <EditorDialogs

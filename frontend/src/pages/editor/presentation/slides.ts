@@ -31,8 +31,12 @@ const storedOrder = (frame: SlideElement) => {
   return typeof order === "number" && Number.isFinite(order) ? order : null;
 };
 
-/** Two frames whose tops are this close count as being on the same row. */
-const ROW_TOLERANCE = 40;
+/**
+ * Height of a row of frames. Frames are put in rows by their top edge, so the
+ * order stays a proper one (comparing tops pairwise with a tolerance is not).
+ */
+const ROW_HEIGHT = 40;
+const row = (frame: SlideElement) => Math.round(frame.y / ROW_HEIGHT);
 
 const compareFrames = (a: SlideElement, b: SlideElement) => {
   const orderA = storedOrder(a);
@@ -40,7 +44,7 @@ const compareFrames = (a: SlideElement, b: SlideElement) => {
   if (orderA !== null && orderB !== null && orderA !== orderB)
     return orderA - orderB;
   if ((orderA === null) !== (orderB === null)) return orderA === null ? 1 : -1;
-  if (Math.abs(a.y - b.y) > ROW_TOLERANCE) return a.y - b.y;
+  if (row(a) !== row(b)) return row(a) - row(b);
   if (a.x !== b.x) return a.x - b.x;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 };
@@ -71,11 +75,14 @@ export const slideElements = <T extends SlideElement>(
   );
 
 /**
- * Changes when a slide, its place or anything drawn on it changes; stable
- * otherwise, so thumbnails are only redrawn when needed.
+ * One entry per slide, in order: it changes when the slide's frame or anything
+ * drawn on it changes, and is stable otherwise, so a thumbnail is only redrawn
+ * when its own slide changed.
  */
-export const slidesSignature = (elements: readonly SlideElement[]) => {
-  const slides = getSlides(elements);
+export const slideRevisions = (
+  elements: readonly SlideElement[],
+  slides: readonly Slide[] = getSlides(elements),
+) => {
   const versions = new Map<string, number>(
     slides.map((slide) => [slide.id, slide.frame.version ?? 0]),
   );
@@ -85,10 +92,14 @@ export const slidesSignature = (elements: readonly SlideElement[]) => {
     if (sum !== undefined)
       versions.set(element.frameId, sum + (element.version ?? 0) + 1);
   }
-  return slides
-    .map((slide) => `${slide.id}:${slide.title}:${versions.get(slide.id)}`)
-    .join("|");
+  return slides.map(
+    (slide) => `${slide.id}:${slide.title}:${versions.get(slide.id)}`,
+  );
 };
+
+/** Changes when the list of slides, their order or any of them changes. */
+export const slidesSignature = (elements: readonly SlideElement[]) =>
+  slideRevisions(elements).join("|");
 
 export const moveItem = <T>(items: readonly T[], from: number, to: number) => {
   const next = [...items];
@@ -129,10 +140,15 @@ export const slideOrderChanges = (
 export type PresentationAction =
   "next" | "previous" | "first" | "last" | "exit";
 
-/** What a key does while presenting; null leaves the key alone. */
+/**
+ * What a key does while presenting; null leaves the key alone. With the focus
+ * on a button, Enter and Space press that button instead.
+ */
 export const presentationKeyAction = (
   key: string,
+  onButton = false,
 ): PresentationAction | null => {
+  if (onButton && (key === " " || key === "Enter")) return null;
   switch (key) {
     case "ArrowRight":
     case "ArrowDown":

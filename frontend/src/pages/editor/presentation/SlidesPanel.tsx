@@ -11,8 +11,8 @@ type SlidesPanelProps = {
   isOpen: boolean;
   anchorRef: React.RefObject<HTMLElement>;
   slides: Slide[];
-  /** Changes when any slide changes: thumbnails are redrawn then. */
-  revision: string;
+  /** Per slide id: a thumbnail is redrawn when its entry changes. */
+  revisions: Record<string, string>;
   canEdit: boolean;
   dark: boolean;
   getScene: () => PresentationScene | null;
@@ -29,7 +29,7 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
   isOpen,
   anchorRef,
   slides,
-  revision,
+  revisions,
   canEdit,
   dark,
   getScene,
@@ -176,7 +176,7 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
                   <SlideSvg
                     getScene={getScene}
                     frameId={slide.id}
-                    revision={revision}
+                    revision={revisions[slide.id] ?? ""}
                     dark={dark}
                     animated={false}
                     label={`Preview of ${slide.title}`}
