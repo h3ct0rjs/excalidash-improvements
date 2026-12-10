@@ -5,10 +5,13 @@ import {
   duplicateSlideOrderChanges,
   getSlides,
   parsePresentationLink,
+  slideNotes,
   slideOrderChanges,
   slideRevisions,
+  withSlideNotes,
   withoutPresentationParams,
 } from "./slides";
+import { registerNotesSaver } from "./notesSaver";
 import type { PresentationScene } from "./renderSlide";
 import type { Slide } from "./slides";
 
@@ -187,6 +190,38 @@ export const usePresentation = (
     [applyOrders, canEdit, excalidrawAPIRef],
   );
 
+  // Fork: speaker notes. Typing writes with EVENTUALLY, which leaves the
+  // change out of undo until the next captured one; the write that ends an
+  // edit (blur, closing the panel) is that captured one, so a whole edit of
+  // the notes is a single undo step.
+  const saveNotes = useCallback(
+    (slideId: string, notes: string, commit: boolean) => {
+      const api = excalidrawAPIRef.current;
+      if (!api || !canEdit) return;
+      const elements: readonly any[] = api.getSceneElementsIncludingDeleted();
+      const frame = elements.find((element) => element.id === slideId);
+      if (!frame || frame.type !== "frame" || frame.isDeleted) return;
+      const customData = withSlideNotes(frame.customData, notes);
+      if (!commit && slideNotes(frame) === slideNotes({ ...frame, customData }))
+        return;
+      api.updateScene({
+        elements: elements.map((element) =>
+          element.id === slideId
+            ? newElementWith(element, { customData })
+            : element,
+        ),
+        captureUpdate: commit
+          ? CaptureUpdateAction.IMMEDIATELY
+          : CaptureUpdateAction.EVENTUALLY,
+      });
+    },
+    [canEdit, excalidrawAPIRef],
+  );
+  useEffect(
+    () => registerNotesSaver(getScene, saveNotes),
+    [getScene, saveNotes],
+  );
+
   return {
     isPanelOpen,
     openPanel: useCallback(() => setIsPanelOpen(true), []),
@@ -199,5 +234,6 @@ export const usePresentation = (
     stopPresenting,
     goTo,
     reorder,
+    saveNotes,
   };
 };

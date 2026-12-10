@@ -7,7 +7,7 @@ import type { DrawingRouteContext } from "./drawingRouteContext";
 // own table and their own URL space so the drawing routes, their caches and
 // the Drawing table stay exactly as upstream has them.
 
-const MAX_FAVORITES = 200;
+export const MAX_FAVORITES = 200;
 const MAX_RECENTS = 8;
 // Rows read to fill the recents list; some are dropped (trashed, unshared).
 const RECENTS_SCAN = 40;

@@ -15,6 +15,11 @@ import {
 } from "./trash";
 import { SortDirection, SortField } from "./types";
 import type { DrawingRouteContext } from "./drawingRouteContext";
+import {
+  contentPrefilterFragment,
+  resolveContentSearchTerm,
+  scanContentMatches,
+} from "./drawingContentSearch";
 
 // Server-side page size applied when a client omits `limit`, so the list
 // endpoints can never return an unbounded payload (previously every drawing,
@@ -68,12 +73,15 @@ export const registerDrawingListRoutes = (
         offset,
         sortField,
         sortDirection,
+        searchContent,
       } = req.query;
       const where: Prisma.DrawingWhereInput = { userId: req.user.id };
       const searchTerm =
         typeof search === "string" && search.trim().length > 0
           ? search.trim()
           : undefined;
+      // Fork: opt-in search inside drawings; null leaves the list as it was.
+      const contentTerm = resolveContentSearchTerm(searchContent, searchTerm);
 
       if (searchTerm) {
         where.name = { contains: searchTerm };
@@ -148,7 +156,9 @@ export const registerDrawingListRoutes = (
           includeData: shouldIncludeData,
           sortField: parsedSortField,
           sortDirection: parsedSortDirection,
-        }) + `:${parsedLimit}:${parsedOffset}`;
+        }) +
+        `:${parsedLimit}:${parsedOffset}` +
+        (contentTerm ? ":content" : "");
 
       const cachedBody = getCachedDrawingsBody(cacheKey);
       if (cachedBody) {
@@ -177,8 +187,57 @@ export const registerDrawingListRoutes = (
             ? { createdAt: parsedSortDirection }
             : { updatedAt: parsedSortDirection };
 
+      // Fork: search inside drawings. `where` already holds the whole access
+      // scope of this list (owner, collection, trash) plus the name filter.
+      // The candidates are taken from that same scope, so a drawing the list
+      // would not show can never match by content either.
+      let listWhere = where;
+      let contentMatches: Map<string, string> | null = null;
+      let contentSearchTruncated = false;
+      if (contentTerm) {
+        const { name: nameFilter, ...scope } = where;
+        const fragment = contentPrefilterFragment(contentTerm);
+        const scanned = await scanContentMatches({
+          term: contentTerm,
+          listCandidateIds: async (take) => {
+            const rows = await prisma.drawing.findMany({
+              where: {
+                AND: [
+                  scope,
+                  // Name matches are listed anyway; they do not use the cap.
+                  { NOT: { name: nameFilter } },
+                  ...(fragment ? [{ elements: { contains: fragment } }] : []),
+                ],
+              },
+              orderBy: { updatedAt: "desc" },
+              take,
+              select: { id: true },
+            });
+            return rows.map((row) => row.id);
+          },
+          loadElements: (ids) =>
+            prisma.drawing.findMany({
+              where: { AND: [scope, { id: { in: ids } }] },
+              select: { id: true, elements: true },
+            }),
+        });
+        contentMatches = scanned.matches;
+        contentSearchTruncated = scanned.truncated;
+        listWhere = {
+          AND: [
+            scope,
+            {
+              OR: [
+                { name: nameFilter },
+                { id: { in: [...contentMatches.keys()] } },
+              ],
+            },
+          ],
+        };
+      }
+
       const queryOptions: Prisma.DrawingFindManyArgs = {
-        where,
+        where: listWhere,
         orderBy,
         take: parsedLimit,
         skip: parsedOffset,
@@ -191,7 +250,7 @@ export const registerDrawingListRoutes = (
 
       const [drawings, totalCount] = await Promise.all([
         prisma.drawing.findMany(queryOptions),
-        prisma.drawing.count({ where }),
+        prisma.drawing.count({ where: listWhere }),
       ]);
 
       let responsePayload: any[] = drawings as any[];
@@ -214,11 +273,20 @@ export const registerDrawingListRoutes = (
         }));
       }
 
+      if (contentMatches) {
+        const snippets = contentMatches;
+        responsePayload = responsePayload.map((d: any) =>
+          snippets.has(d.id) ? { ...d, contentMatch: snippets.get(d.id) } : d,
+        );
+      }
+
       const finalResponse = {
         drawings: responsePayload,
         totalCount,
         limit: parsedLimit,
         offset: parsedOffset,
+        // Fork: only present when the request searched inside drawings.
+        ...(contentMatches ? { contentSearchTruncated } : {}),
       };
 
       const body = cacheDrawingsResponse(cacheKey, finalResponse, req.user.id);
@@ -297,12 +365,21 @@ export const registerDrawingListRoutes = (
     asyncHandler(async (req, res) => {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
 
-      const { search, includeData, limit, offset, sortField, sortDirection } =
-        req.query;
+      const {
+        search,
+        includeData,
+        limit,
+        offset,
+        sortField,
+        sortDirection,
+        searchContent,
+      } = req.query;
       const searchTerm =
         typeof search === "string" && search.trim().length > 0
           ? search.trim()
           : undefined;
+      // Fork: opt-in search inside drawings; null leaves the list as it was.
+      const contentTerm = resolveContentSearchTerm(searchContent, searchTerm);
 
       const shouldIncludeData =
         typeof includeData === "string"
@@ -325,7 +402,9 @@ export const registerDrawingListRoutes = (
       const parsedOffset = clampOffset(offset as string | undefined);
 
       const userId = req.user.id;
-      const sharedDrawings = Prisma.sql`
+      // Everything that decides which drawings this user may see here. The
+      // search conditions are appended to it, never used without it.
+      const sharedScope = Prisma.sql`
         FROM "DrawingPermission" p
         JOIN "Drawing" d ON d."id" = p."drawingId"
         JOIN "User" u ON u."id" = d."userId"
@@ -342,8 +421,42 @@ export const registerDrawingListRoutes = (
               )
             )
           )
-          ${searchTerm ? Prisma.sql`AND d."name" LIKE ${`%${searchTerm}%`}` : Prisma.empty}
       `;
+      const nameMatches = Prisma.sql`d."name" LIKE ${`%${searchTerm ?? ""}%`}`;
+
+      // Fork: search inside drawings, over the same scope as the list.
+      let contentMatches: Map<string, string> | null = null;
+      let contentSearchTruncated = false;
+      if (contentTerm) {
+        const fragment = contentPrefilterFragment(contentTerm);
+        const scanned = await scanContentMatches({
+          term: contentTerm,
+          listCandidateIds: async (take) => {
+            const rows = await prisma.$queryRaw<{ id: string }[]>`
+              SELECT d."id" ${sharedScope}
+                AND NOT (${nameMatches})
+                ${fragment ? Prisma.sql`AND d."elements" LIKE ${`%${fragment}%`}` : Prisma.empty}
+              ORDER BY d."updatedAt" DESC
+              LIMIT ${take}`;
+            return rows.map((row) => row.id);
+          },
+          loadElements: (ids) =>
+            ids.length === 0
+              ? Promise.resolve([])
+              : prisma.$queryRaw<{ id: string; elements: string }[]>`
+                  SELECT d."id", d."elements" ${sharedScope}
+                    AND d."id" IN (${Prisma.join(ids)})`,
+        });
+        contentMatches = scanned.matches;
+        contentSearchTruncated = scanned.truncated;
+      }
+      const matchedIds = contentMatches ? [...contentMatches.keys()] : [];
+      const searchFilter = !searchTerm
+        ? Prisma.empty
+        : matchedIds.length > 0
+          ? Prisma.sql`AND (${nameMatches} OR d."id" IN (${Prisma.join(matchedIds)}))`
+          : Prisma.sql`AND ${nameMatches}`;
+      const sharedDrawings = Prisma.sql`${sharedScope} ${searchFilter}`;
       const select = shouldIncludeData
         ? Prisma.sql`d.*`
         : Prisma.sql`d."id", d."name", d."version", d."createdAt", d."updatedAt", d."userId"`;
@@ -364,10 +477,14 @@ export const registerDrawingListRoutes = (
           SELECT COUNT(*) AS "count" ${sharedDrawings}`,
       ]);
       const responsePayload = drawings.map(({ permission, ...drawing }) => {
+        const snippet = drawing.id
+          ? contentMatches?.get(drawing.id)
+          : undefined;
         const payload = {
           ...drawing,
           collectionId: null,
           accessLevel: normalizeDrawingPermission(permission) ?? "view",
+          ...(snippet !== undefined ? { contentMatch: snippet } : {}),
         };
         return shouldIncludeData
           ? {
@@ -384,6 +501,8 @@ export const registerDrawingListRoutes = (
         totalCount: Number(count.count),
         limit: parsedLimit,
         offset: parsedOffset,
+        // Fork: only present when the request searched inside drawings.
+        ...(contentMatches ? { contentSearchTruncated } : {}),
       });
     }),
   );

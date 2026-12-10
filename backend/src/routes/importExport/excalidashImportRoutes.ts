@@ -20,6 +20,7 @@ import {
 import { internDrawingFiles } from "../../fileProcessing";
 import { encodeSnapshotField } from "../../snapshots/snapshotCodec";
 import { checkParent } from "../dashboard/collectionTree";
+import { readBackupFavorites, restoreBackupFavorites } from "./backupFavorites";
 const isSafeMulterTempFilename = (value: string): boolean =>
   /^[a-f0-9]{32}$/.test(value);
 const getInlineFileIds = (
@@ -443,6 +444,8 @@ export const registerExcalidashImportRoutes = (
             let drawingsCreated = 0;
             let drawingsUpdated = 0;
             let drawingIdConflicts = 0;
+            // Fork: manifest drawing id to the id it was imported under.
+            const importedDrawingIds = new Map<string, string>();
             const needsTrash =
               manifest.collections.some((c) => c.id === "trash") ||
               preparedDrawings.some((d) => d.collectionId === "trash");
@@ -595,6 +598,7 @@ export const registerExcalidashImportRoutes = (
                   },
                 });
                 await restoreHistory(finalId);
+                importedDrawingIds.set(prepared.id, finalId);
                 drawingsCreated += 1;
                 continue;
               }
@@ -608,6 +612,7 @@ export const registerExcalidashImportRoutes = (
                   collectionId: targetCollectionId,
                 });
                 await restoreHistory(finalId);
+                importedDrawingIds.set(prepared.id, existing.id);
                 drawingsUpdated += 1;
                 continue;
               }
@@ -633,10 +638,12 @@ export const registerExcalidashImportRoutes = (
                 },
               });
               await restoreHistory(createId);
+              importedDrawingIds.set(prepared.id, createId);
               drawingsCreated += 1;
               drawingIdConflicts += 1;
             }
             return {
+              importedDrawingIds,
               collections: {
                 created: collectionsCreated,
                 updated: collectionsUpdated,
@@ -650,10 +657,27 @@ export const registerExcalidashImportRoutes = (
             };
           });
           invalidateDrawingsCache();
+          const { importedDrawingIds, ...counts } = result;
+          // Fork: stars come back after the import has committed, on the ids
+          // it produced. Nothing here can fail or undo the import.
+          let favoritesRestored = 0;
+          try {
+            favoritesRestored = await restoreBackupFavorites(
+              prisma,
+              req.user!.id,
+              readBackupFavorites(manifest.favorites),
+              importedDrawingIds,
+            );
+          } catch (error) {
+            console.warn("[import/excalidash] favorites not restored", {
+              error,
+            });
+          }
           return res.json({
             success: true,
             message: "Backup imported successfully",
-            ...result,
+            ...counts,
+            favorites: { restored: favoritesRestored },
           });
         } catch (error) {
           if (error instanceof ImportValidationError) {

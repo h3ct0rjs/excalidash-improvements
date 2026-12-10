@@ -23,7 +23,49 @@ export type SlideElement = {
 export type Slide = {
   id: string;
   title: string;
+  /** Speaker notes; empty when the slide has none. */
+  notes: string;
   frame: SlideElement;
+};
+
+// Fork: speaker notes live in the frame's `customData.slideNotes`, next to
+// `slideOrder`, so they are saved and synced with the drawing too.
+export const SLIDE_NOTES_MAX = 4000;
+
+/** Notes as they are stored: Unix line ends, at most `SLIDE_NOTES_MAX`. */
+export const normalizeSlideNotes = (text: string) =>
+  text.replace(/\r\n?/g, "\n").slice(0, SLIDE_NOTES_MAX);
+
+/** The notes of a frame; anything that is not text counts as none. */
+export const slideNotes = (frame: SlideElement) => {
+  const notes = frame.customData?.slideNotes;
+  return typeof notes === "string" ? normalizeSlideNotes(notes) : "";
+};
+
+export const hasSlideNotes = (notes: string) => notes.trim() !== "";
+
+/**
+ * A frame's `customData` with these notes in it. The rest of the data is
+ * kept; notes with nothing but white space remove the entry.
+ */
+export const withSlideNotes = (
+  customData: Record<string, unknown> | null | undefined,
+  notes: string,
+): Record<string, unknown> => {
+  const { slideNotes: _previous, ...rest } = customData ?? {};
+  const next = normalizeSlideNotes(notes);
+  return hasSlideNotes(next) ? { ...rest, slideNotes: next } : rest;
+};
+
+/** Time since the presenter's timer started: `m:ss`, or `h:mm:ss`. */
+export const formatElapsed = (milliseconds: number) => {
+  const total = Math.max(0, Math.floor((milliseconds || 0) / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${two(minutes)}:${two(total % 60)}`
+    : `${minutes}:${two(total % 60)}`;
 };
 
 const storedOrder = (frame: SlideElement) => {
@@ -60,6 +102,7 @@ export const getSlides = (elements: readonly SlideElement[]): Slide[] =>
     .map((frame, index) => ({
       id: frame.id,
       title: slideTitle(frame, index),
+      notes: slideNotes(frame),
       frame,
     }));
 
@@ -205,7 +248,8 @@ export const withoutPresentationParams = (href: string) => {
 };
 
 export type SlideMove = "next" | "previous" | "first" | "last";
-export type PresentationAction = SlideMove | "exit" | "laser";
+export type PresentationAction =
+  SlideMove | "exit" | "laser" | "presenter" | "fullscreen";
 
 /**
  * What a key does while presenting; null leaves the key alone. With the focus
@@ -237,9 +281,28 @@ export const presentationKeyAction = (
     case "l":
     case "L":
       return "laser";
+    case "p":
+    case "P":
+      return "presenter";
+    case "f":
+    case "F":
+      return "fullscreen";
     default:
       return null;
   }
+};
+
+/**
+ * Fork: what a key does in the presenter window. It moves the presentation
+ * in the main window or ends it; P closes the presenter window, and the keys
+ * that only make sense on the audience's screen do nothing.
+ */
+export const presenterKeyAction = (
+  key: string,
+  onButton = false,
+): SlideMove | "exit" | "presenter" | null => {
+  const action = presentationKeyAction(key, onButton);
+  return action === "laser" || action === "fullscreen" ? null : action;
 };
 
 export const applyPresentationAction = (

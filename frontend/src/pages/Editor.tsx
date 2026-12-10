@@ -18,6 +18,8 @@ import { useEditorAutoHide } from "./editor/useEditorAutoHide";
 import { useEditorIdentity } from "./editor/useEditorIdentity";
 import { EditorDialogs } from "./editor/EditorDialogs";
 import { EditorView, FavoriteToggle } from "./editor/EditorView";
+import { Minimap } from "./editor/minimap/Minimap";
+import { useMinimapToggle } from "./editor/minimap/useMinimapToggle";
 import { AnimationExportDialog } from "./editor/animation-export/AnimationExportDialog";
 import { PresentationOverlay } from "./editor/presentation/PresentationOverlay";
 import { SlidesPanel } from "./editor/presentation/SlidesPanel";
@@ -426,6 +428,8 @@ const ExcalidrawEditor: React.FC = () => {
 
   const slidesButtonRef = useRef<HTMLButtonElement>(null);
   const presentation = usePresentation(excalidrawAPI, canEdit, isReady);
+  // Fork: the canvas minimap, for anyone who can see the drawing.
+  const [isMinimapShown, toggleMinimap] = useMinimapToggle();
 
   const getAnimationExportScene = useCallback(() => {
     const editor = excalidrawAPI.current;
@@ -481,6 +485,22 @@ const ExcalidrawEditor: React.FC = () => {
         onAnimationExportClick={() => setIsAnimationExportOpen(true)}
         slidesButtonRef={slidesButtonRef}
         onSlidesClick={presentation.openPanel}
+        isMinimapShown={isMinimapShown}
+        onToggleMinimap={toggleMinimap}
+        minimap={
+          // Present mode and the history preview cover the canvas.
+          isMinimapShown &&
+          isReady &&
+          !loadError &&
+          !isHistoryOpen &&
+          !presentation.presenting ? (
+            <Minimap
+              excalidrawAPIRef={excalidrawAPI}
+              isReady={isReady}
+              dark={theme === "dark"}
+            />
+          ) : null
+        }
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate("/")}
         onNewNameChange={setNewName}

@@ -14,6 +14,7 @@ import {
   MissingBackupImagesError,
 } from "./exportFiles";
 import { decodeSnapshotPayload } from "../../snapshots/snapshotCodec";
+import { type BackupFavorite, collectBackupFavorites } from "./backupFavorites";
 
 export const registerExcalidashExportRoute = (
   deps: RegisterImportExportDeps,
@@ -153,7 +154,20 @@ export const registerExcalidashExportRoute = (
         collections: manifestCollections,
         drawings: drawingsManifest,
         missingImages: [] as { drawingId: string; fileId: string }[],
+        // Fork: the user's stars on the exported drawings. An optional
+        // section: importers that do not know it ignore it.
+        favorites: [] as BackupFavorite[],
       };
+      try {
+        manifest.favorites = await collectBackupFavorites(
+          prisma,
+          req.user.id,
+          new Set(drawings.map((drawing) => drawing.id)),
+        );
+      } catch (error) {
+        // A backup without stars is better than no backup.
+        console.warn("[export/excalidash] favorites left out", { error });
+      }
 
       // Finish all fallible image bundling before starting the response. A
       // missing managed image must fail the backup, not leave a partial ZIP.

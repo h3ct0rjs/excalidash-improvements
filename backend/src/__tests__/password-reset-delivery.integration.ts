@@ -86,6 +86,9 @@ describe("password reset delivery", () => {
     )?.[1];
     expect(token).toBeTruthy();
     expect(decoded).toContain(email);
+    // Fork: the mail names the instance as the frontend does.
+    expect(decoded).toContain("Subject: Reset your ExcaliMagic password");
+    expect(decoded).toContain("for your ExcaliMagic account");
     const stored = await prisma.passwordResetToken.findFirstOrThrow();
     expect(stored.token).toBe(
       crypto.createHash("sha256").update(token!).digest("hex"),

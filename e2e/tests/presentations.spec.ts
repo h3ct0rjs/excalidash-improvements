@@ -209,6 +209,8 @@ test.describe("Presentations", () => {
         .toEqual(["Slide 1", "Intro", "Middle"]);
 
       // Dragging does the same: the last slide onto the first, and back.
+      // A taller window, so the three rows fit in the list without scrolling.
+      await page.setViewportSize({ width: 1280, height: 1000 });
       const rows = panel.getByTestId("slide-row");
       await rows.nth(2).dragTo(rows.nth(0));
       await expect
@@ -396,6 +398,184 @@ test.describe("Presentations", () => {
           { timeout: 20000 },
         )
         .toEqual([0, 1, 2]);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("speaker notes typed in the panel are saved with the drawing", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `DeckNotes_${Date.now()}`,
+      elements: deck(),
+    });
+    const text = "Welcome everyone\nThen show the <b>plan</b>";
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      const panel = await openSlides(page);
+      await expect(panel.getByTestId("slide-notes-dot")).toHaveCount(0);
+      await expect(panel.getByTestId("slide-notes")).toHaveCount(0);
+
+      await panel.getByRole("button", { name: "Notes for Intro" }).click();
+      const notes = panel.getByRole("textbox", {
+        name: "Speaker notes for Intro",
+      });
+      await notes.fill(text);
+      // Written a moment after the last key, without leaving the field.
+      await expect(panel.getByTestId("slide-notes-dot")).toHaveCount(1);
+      await expect(notes).toHaveValue(text);
+
+      await expect
+        .poll(
+          async () => {
+            const saved = await getDrawing(request, drawing.id);
+            const intro = (
+              saved.elements as {
+                id: string;
+                customData?: { slideNotes?: string; slideOrder?: number };
+              }[]
+            ).find((element) => element.id === "intro");
+            return intro?.customData?.slideNotes;
+          },
+          { timeout: 20000 },
+        )
+        .toBe(text);
+
+      await page.reload();
+      const reopened = await openSlides(page);
+      await expect(reopened.getByTestId("slide-notes-dot")).toHaveCount(1);
+      await reopened.getByRole("button", { name: "Notes for Intro" }).click();
+      await expect(
+        reopened.getByRole("textbox", { name: "Speaker notes for Intro" }),
+      ).toHaveValue(text);
+      // The other slides have none.
+      await reopened.getByRole("button", { name: "Notes for Middle" }).click();
+      await expect(
+        reopened.getByRole("textbox", { name: "Speaker notes for Middle" }),
+      ).toHaveValue("");
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("P opens a presenter window that shows the notes and drives the slides", async ({
+    page,
+    request,
+  }) => {
+    const elements = deck().map((element) =>
+      element.id === "intro"
+        ? {
+            ...element,
+            customData: { slideNotes: "Say hello\n<b>not bold</b>" },
+          }
+        : element,
+    );
+    const drawing = await createDrawing(request, {
+      name: `DeckPresenter_${Date.now()}`,
+      elements,
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}?present=1`);
+      const show = page.getByRole("dialog", { name: "Presentation" });
+      const counter = show.getByTestId("slide-counter");
+      await expect(counter).toHaveText("1 / 3");
+      const toggle = show.getByRole("button", { name: "Presenter view" });
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+      const opened = page.waitForEvent("popup");
+      await page.keyboard.press("p");
+      const popup = await opened;
+      await expect(popup.getByTestId("presenter-counter")).toHaveText("1 / 3");
+      const notes = popup.getByTestId("presenter-notes");
+      await expect(notes).toContainText("Say hello");
+      // Notes are text: markup in them is shown, not built.
+      await expect(notes).toContainText("<b>not bold</b>");
+      await expect(notes.locator("b")).toHaveCount(0);
+      await expect(popup.getByTestId("presenter-timer")).toHaveText(
+        /^\d+:\d\d$/,
+      );
+      await expect(
+        popup.getByRole("img", { name: "Intro", exact: true }).locator("svg"),
+      ).toBeVisible();
+      await expect(
+        popup.getByRole("img", { name: "Next: Middle" }).locator("svg"),
+      ).toBeVisible();
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+      // The audience's window still shows only the slide.
+      await expect(show).toBeVisible();
+      await expect(show.getByTestId("presenter-notes")).toHaveCount(0);
+      await expect(page.getByText("Say hello")).toHaveCount(0);
+
+      await popup.bringToFront();
+      await popup.keyboard.press("ArrowRight");
+      await expect(counter).toHaveText("2 / 3");
+      await expect(popup.getByTestId("presenter-counter")).toHaveText("2 / 3");
+      await expect(notes).toHaveText("No notes for this slide.");
+      await popup.getByRole("button", { name: "Next", exact: true }).click();
+      await expect(counter).toHaveText("3 / 3");
+      await expect(
+        popup.getByRole("button", { name: "Next", exact: true }),
+      ).toBeDisabled();
+      await popup.keyboard.press("Home");
+      await expect(counter).toHaveText("1 / 3");
+      await expect(notes).toContainText("Say hello");
+
+      // Ending the presentation closes the presenter window.
+      await show.getByRole("button", { name: "Exit presentation" }).click();
+      await expect(show).toHaveCount(0);
+      await expect.poll(() => popup.isClosed()).toBe(true);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("the print button builds a print view with one page per slide", async ({
+    page,
+    request,
+  }) => {
+    // The app asks for the print dialog through the page's own `print`,
+    // called on the print frame's window, so replacing it here is enough to
+    // keep the dialog away and to count the requests.
+    await page.addInitScript(() => {
+      const counted = window as unknown as { __printRequests: number };
+      counted.__printRequests = 0;
+      window.print = () => {
+        counted.__printRequests += 1;
+      };
+    });
+    const drawing = await createDrawing(request, {
+      name: `DeckPrint_${Date.now()}`,
+      elements: deck(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      const panel = await openSlides(page);
+      await panel.getByRole("button", { name: "Print / save as PDF" }).click();
+
+      const frame = page.locator("iframe#excalidash-print-frame");
+      await expect(frame).toHaveAttribute("data-print-requested", "true", {
+        timeout: 20000,
+      });
+      const view = page.frameLocator("iframe#excalidash-print-frame");
+      await expect(view.locator(".slide-page")).toHaveCount(3);
+      await expect(view.locator(".slide-page > svg")).toHaveCount(3);
+      await expect(view.locator(".slide-page").nth(1)).toHaveAttribute(
+        "aria-label",
+        "Middle",
+      );
+      // Printed slides are still: the flow animation of "Middle" is left out.
+      await expect(view.locator("animate, animateMotion")).toHaveCount(0);
+      expect(
+        await page.evaluate(
+          () =>
+            (window as unknown as { __printRequests: number }).__printRequests,
+        ),
+      ).toBe(1);
+      await expect(
+        panel.getByRole("button", { name: "Print / save as PDF" }),
+      ).toBeEnabled();
     } finally {
       await deleteDrawing(request, drawing.id);
     }

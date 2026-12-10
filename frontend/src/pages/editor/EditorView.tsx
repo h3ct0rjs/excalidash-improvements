@@ -17,6 +17,7 @@ import {
   Film,
   History,
   Loader2,
+  Map as MapIcon,
   Presentation,
   Share2,
   Star,
@@ -72,6 +73,10 @@ type EditorViewProps = {
   onAnimationExportClick: () => void;
   slidesButtonRef: React.RefObject<HTMLButtonElement>;
   onSlidesClick: () => void;
+  /** Fork: the canvas minimap, its header toggle and the overview itself. */
+  isMinimapShown: boolean;
+  onToggleMinimap: () => void;
+  minimap?: React.ReactNode;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -225,6 +230,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onAnimationExportClick,
   slidesButtonRef,
   onSlidesClick,
+  isMinimapShown,
+  onToggleMinimap,
+  minimap,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -370,6 +378,20 @@ export const EditorView: React.FC<EditorViewProps> = ({
         >
           <Presentation size={20} />
         </button>
+        {/* Fork: shows the minimap; the overview itself needs a wide screen. */}
+        <button
+          type="button"
+          onClick={onToggleMinimap}
+          className={clsx(
+            "ui-toolbar-button max-sm:hidden",
+            isMinimapShown && "text-indigo-600 dark:text-indigo-300",
+          )}
+          title={isMinimapShown ? "Hide minimap" : "Show minimap"}
+          aria-label="Minimap"
+          aria-pressed={isMinimapShown}
+        >
+          <MapIcon size={20} />
+        </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
         <div className="flex items-center">
           <CollaboratorAvatar user={me} label={`${me.name} (You)`} />
@@ -485,6 +507,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
           langCode={langCode}
         />
       ) : null}
+      {minimap}
       <Toaster position="bottom-center" />
     </div>
   </div>

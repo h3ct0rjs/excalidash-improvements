@@ -4,6 +4,8 @@ import {
   errorPrimaryLinkClass,
   PixelErrorPage,
 } from "../../components/pixel/PixelErrorPage";
+import { translateErrorDetail } from "../../i18n";
+import { useErrorPageText } from "./errorPageText";
 
 // Fork: the generic error page (the "5xx" one): something broke on our side.
 // It uses plain links, not router ones, so it still works when the failure
@@ -21,36 +23,38 @@ export const ErrorPage: React.FC<ErrorPageProps> = ({
   status,
   detail,
   onRetry,
-}) => (
-  <PixelErrorPage
-    scene="error"
-    alt="Pixel art, a night sky above the clouds: a bearded wizard in a pointed hat holds a staff with a glowing orb and asks “Are you lost?” in a speech bubble, next to a signpost pointing both ways."
-    code={status}
-    title="Something went wrong"
-    lead="Are you lost? You are not. Something went wrong on our side, and it is not your fault."
-    body={
-      detail ??
-      "The page could not be shown this time. Try again in a moment, or go back to the dashboard."
-    }
-  >
-    <button
-      type="button"
-      className={errorPrimaryLinkClass}
-      onClick={() => {
-        if (onRetry) void onRetry();
-        // Reloading /error itself would only show this page again.
-        else if (window.location.pathname === "/error")
-          window.location.assign("/");
-        else window.location.reload();
-      }}
+}) => {
+  const { locale, t } = useErrorPageText();
+  return (
+    <PixelErrorPage
+      scene="error"
+      alt={t("errors.generic.alt")}
+      code={status}
+      title={t("errors.generic.title")}
+      lead={t("errors.generic.lead")}
+      body={
+        detail ? translateErrorDetail(locale, detail) : t("errors.generic.body")
+      }
     >
-      Try again
-    </button>
-    <a className={errorLinkClass} href="/">
-      Back to the dashboard
-    </a>
-  </PixelErrorPage>
-);
+      <button
+        type="button"
+        className={errorPrimaryLinkClass}
+        onClick={() => {
+          if (onRetry) void onRetry();
+          // Reloading /error itself would only show this page again.
+          else if (window.location.pathname === "/error")
+            window.location.assign("/");
+          else window.location.reload();
+        }}
+      >
+        {t("errors.retry")}
+      </button>
+      <a className={errorLinkClass} href="/">
+        {t("errors.back")}
+      </a>
+    </PixelErrorPage>
+  );
+};
 
 type BoundaryState = { failed: boolean };
 

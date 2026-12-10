@@ -1,3 +1,5 @@
+import { APP_NAME } from "../appName";
+
 export type PasswordResetMailInput = {
   resetUrl: string;
   expiresInMinutes: number;
@@ -15,8 +17,10 @@ export const buildPasswordResetEmail = ({
   expiresInMinutes,
 }: PasswordResetMailInput) => {
   const safeUrl = escapeHtml(resetUrl);
+  // Fork: the instance name, not the project name.
+  const subject = `Reset your ${APP_NAME} password`;
   const text = [
-    "Reset your ExcaliDash password",
+    subject,
     "",
     "Open this link to choose a new password:",
     resetUrl,
@@ -29,12 +33,12 @@ export const buildPasswordResetEmail = ({
   <body style="margin:0;padding:24px;background:#f8f9fa;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1e1e1e">
     <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px">
       <h1 style="margin:0 0 16px;font-size:20px">Reset your password</h1>
-      <p style="margin:0 0 24px;line-height:1.5">Open the link below to choose a new password for your ExcaliDash account.</p>
+      <p style="margin:0 0 24px;line-height:1.5">Open the link below to choose a new password for your ${escapeHtml(APP_NAME)} account.</p>
       <p style="margin:0 0 24px"><a href="${safeUrl}" style="display:inline-block;padding:12px 20px;background:#1e1e1e;color:#fff;text-decoration:none;border-radius:6px">Choose a new password</a></p>
       <p style="margin:0 0 24px;line-height:1.5;font-size:14px;color:#868e96">The link is valid for ${expiresInMinutes} minutes and can be used once. If the button does not work, copy this address into your browser:<br><span style="word-break:break-all">${safeUrl}</span></p>
       <p style="margin:0;line-height:1.5;font-size:14px;color:#868e96">If you did not request this, you can ignore this email. Your password stays unchanged.</p>
     </div>
   </body>
 </html>`;
-  return { subject: "Reset your ExcaliDash password", text, html };
+  return { subject, text, html };
 };

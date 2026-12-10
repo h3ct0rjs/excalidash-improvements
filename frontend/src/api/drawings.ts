@@ -104,6 +104,11 @@ export interface PaginatedDrawings<T> {
   totalCount: number;
   limit?: number;
   offset?: number;
+  /**
+   * Fork: only with `searchContent`. True when the server found more drawings
+   * containing the term than it checks per request, so some may be missing.
+   */
+  contentSearchTruncated?: boolean;
 }
 
 export type DrawingSortField = "name" | "createdAt" | "updatedAt";
@@ -115,9 +120,14 @@ type DrawingQueryOptions = {
   offset?: number;
   sortField?: DrawingSortField;
   sortDirection?: SortDirection;
+  /**
+   * Fork: also match the text inside drawings and their frame names. Drawings
+   * found that way carry a `contentMatch` snippet. Older servers ignore it.
+   */
+  searchContent?: boolean;
 };
 
-const buildDrawingParams = (
+export const buildDrawingParams = (
   search?: string,
   collectionId?: string | null,
   options?: DrawingQueryOptions,
@@ -130,6 +140,9 @@ const buildDrawingParams = (
   if (options?.offset !== undefined) params.offset = options.offset;
   if (options?.sortField) params.sortField = options.sortField;
   if (options?.sortDirection) params.sortDirection = options.sortDirection;
+  // Fork: the server needs at least two characters to search inside drawings.
+  if (options?.searchContent && search && search.trim().length >= 2)
+    params.searchContent = 1;
   return params;
 };
 

@@ -18,14 +18,14 @@ Status: `planned` · `in progress` · `done`
 | 10  | Group and shape animation           | frontend (editor)  | M    | done    |
 | 11  | Scheduled backups in the admin page | frontend + backend | M    | done    |
 | 12  | Wizard mark and error pages         | frontend           | S    | done    |
-| 13  | Presenter view and speaker notes    | frontend           | M    | planned |
+| 13  | Presenter view and speaker notes    | frontend           | M    | done    |
 | 14  | Phone remote for presentations      | frontend + backend | M    | planned |
 | 15  | Slide export (PDF, PPTX)            | frontend           | M    | planned |
 | 16  | Comments on elements                | frontend + backend | L    | planned |
-| 17  | Canvas minimap                      | frontend (editor)  | S    | planned |
+| 17  | Canvas minimap                      | frontend (editor)  | S    | done    |
 | 18  | MCP server                          | backend            | M    | planned |
 | 19  | Text and Mermaid to diagram         | frontend + backend | M    | planned |
-| 20  | Search inside drawings              | frontend + backend | M    | planned |
+| 20  | Search inside drawings              | frontend + backend | M    | done    |
 
 The order is the suggested implementation order: frontend-only work first. Items 6 and 7 needed a schema change, so since them the fork also builds and publishes its own backend image.
 
@@ -94,7 +94,8 @@ Stars and "recently opened" are per user and stored on the server (`DrawingMark`
 - [x] Trashed drawings, and drawings no longer shared with the user, drop out of both lists
 - [x] Backend image built and published from this fork (`publish-backend.yml`)
 - [x] Star toggle inside the editor
-- [ ] Favorites in backups (a restored account starts without stars)
+- [x] Favorites in backups: the account backup carries the stars on your own drawings and an import restores them
+- [ ] Refresh the sidebar's favorites right after an import (today they appear on the next page load)
 
 ## 7. Nested collections
 
@@ -149,7 +150,8 @@ Scheduled SQLite backups existed upstream, but only through environment variable
 - [x] 404 page for unknown addresses (before, they redirected to the dashboard)
 - [x] Generic error page with the wizard: shown when a page crashes while rendering, when the server cannot be reached, and at `/error`
 - [x] The app is shown as "ExcaliMagic" (wordmark and tab titles; the backup format, emails and repositories keep the name ExcaliDash)
-- [ ] Error pages in Spanish, following the language setting
+- [x] Error pages in Spanish, following the language setting
+- [ ] The rest of the interface in Spanish
 - [ ] Security headers on the page itself: nginx sends the Content-Security-Policy and its companions only on `/api` responses, because the locations for `index.html` and static files set their own `add_header`. Inherited from upstream; `index.html` has an inline script that the policy would block, so it needs a nonce or to move to a file
 
 ## Ideas from Excalidraw+
@@ -158,8 +160,8 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 
 ### 13. Presenter view and speaker notes
 
-- [ ] Notes per slide, stored in the frame's `customData`
-- [ ] Presenter window with the current slide, the next one, the notes and a timer, while the audience sees only the slide
+- [x] Notes per slide, stored in the frame's `customData`
+- [x] Presenter window (P while presenting) with the current slide, the next one, the notes and a timer, while the audience sees only the slide
 
 ### 14. Phone remote for presentations
 
@@ -168,7 +170,7 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 
 ### 15. Slide export (PDF, PPTX)
 
-- [ ] Export the deck as a PDF, one page per slide
+- [x] Export the deck as a PDF, one page per slide ("Print / save as PDF" in the Slides panel, through the browser's print dialog)
 - [ ] Export as PPTX, one image per slide
 
 ### 16. Comments on elements
@@ -178,7 +180,7 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 
 ### 17. Canvas minimap
 
-- [ ] Small overview of the whole drawing with the current viewport, to move around large scenes
+- [x] Small overview of the whole drawing with the current viewport, to move around large scenes
 
 ### 18. MCP server
 
@@ -191,5 +193,7 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 
 ### 20. Search inside drawings
 
-- [ ] Check what the dashboard search covers today
-- [ ] Match the text inside drawings and the names of their frames
+- [x] Check what the dashboard search covers today (names only)
+- [x] Match the text inside drawings and the names of their frames ("Search inside drawings" toggle next to the search box)
+- [ ] Search index (a derived text column or FTS): today at most the 300 newest candidates are checked per search, and accented letters must match in case
+- [ ] Show the matching text on the drawing card instead of a list above the grid

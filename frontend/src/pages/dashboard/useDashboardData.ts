@@ -14,6 +14,7 @@ import { invalidateDrawingPreview } from "../../components/drawing-card/previewC
 import { invalidatePrefetchedDrawing } from "../../utils/drawingPrefetch";
 import { subscribeCollectionsChanged } from "../../components/sidebar/collectionEvents";
 import { descendantCollectionIds } from "../../utils/collectionTree";
+import { contentMatchIncludes } from "./searchContent";
 
 type SelectedCollectionId = string | null | undefined;
 
@@ -21,6 +22,8 @@ type CachedListSnapshot = {
   collectionId: SelectedCollectionId;
   drawings: DrawingSummary[];
   totalCount: number;
+  /** Fork: the server did not check every drawing that may contain the term. */
+  contentSearchTruncated?: boolean;
 };
 
 type ListParams = {
@@ -33,6 +36,8 @@ type ListParams = {
    * empty unless "Include subcollections" is on and there are some.
    */
   subcollectionIds: string[];
+  /** Fork: the search also looks inside drawings. */
+  searchContent: boolean;
 };
 
 const NO_SUBCOLLECTIONS: string[] = [];
@@ -60,6 +65,7 @@ const dashboardListCacheKey = ({
   sortField,
   sortDirection,
   subcollectionIds,
+  searchContent,
 }: ListParams): string =>
   JSON.stringify([
     selectedCollectionId,
@@ -68,6 +74,7 @@ const dashboardListCacheKey = ({
     sortField,
     sortDirection,
     ...(subcollectionIds.length > 0 ? [subcollectionIds] : []),
+    ...(searchContent ? ["content"] : []),
   ]);
 
 const writeDashboardListCache = (
@@ -142,9 +149,15 @@ const evictDeniedDrawings = (
 export const matchesDrawingSearch = (
   drawing: DrawingSummary,
   search: string,
+  /** Fork: keep drawings the server found by the text inside them. */
+  searchContent = false,
 ): boolean => {
   const term = search.trim().toLowerCase();
-  return !term || drawing.name.toLowerCase().includes(term);
+  return (
+    !term ||
+    drawing.name.toLowerCase().includes(term) ||
+    (searchContent && contentMatchIncludes(drawing, term))
+  );
 };
 
 const timeOf = (value: unknown) => new Date(value as string | number).getTime();
@@ -180,6 +193,8 @@ const derivePlaceholder = (
     ...next,
     selectedCollectionId: undefined,
     subcollectionIds: NO_SUBCOLLECTIONS,
+    // What is known locally was found by name.
+    searchContent: false,
   };
   const inTarget = (drawing: DrawingSummary) =>
     drawing.collectionId === target ||
@@ -227,11 +242,21 @@ type WholeListOptions = {
   search?: string;
   sortField: DrawingSortField;
   sortDirection: SortDirection;
+  /** Fork: search inside drawings too. */
+  searchContent?: boolean;
+  /** Called when the server could not check every candidate. */
+  onContentSearchTruncated?: () => void;
 };
 
 const fetchWholeCollection = async (
   collectionId: string,
-  { search, sortField, sortDirection }: WholeListOptions,
+  {
+    search,
+    sortField,
+    sortDirection,
+    searchContent,
+    onContentSearchTruncated,
+  }: WholeListOptions,
 ): Promise<DrawingSummary[]> => {
   let drawings: DrawingSummary[] = [];
   for (let offset = 0; ;) {
@@ -240,7 +265,9 @@ const fetchWholeCollection = async (
       offset,
       sortField,
       sortDirection,
+      searchContent,
     });
+    if (page.contentSearchTruncated) onContentSearchTruncated?.();
     drawings = mergeUniqueDrawings(drawings, page.drawings);
     offset += page.drawings.length;
     if (page.drawings.length === 0 || offset >= page.totalCount) break;
@@ -283,6 +310,8 @@ type UseDashboardDataOptions = {
   pageSize: number;
   /** Fork: also list the drawings of the open collection's subcollections. */
   includeSubcollections?: boolean;
+  /** Fork: the search also looks inside drawings (already checked for length). */
+  searchContent?: boolean;
   onRefreshSuccess?: () => void;
 };
 
@@ -293,6 +322,7 @@ export const useDashboardData = ({
   sortDirection,
   pageSize,
   includeSubcollections = false,
+  searchContent = false,
   onRefreshSuccess,
 }: UseDashboardDataOptions) => {
   const [collections, setCollections] = useState<Collection[]>(
@@ -321,6 +351,7 @@ export const useDashboardData = ({
     sortField,
     sortDirection,
     subcollectionIds,
+    searchContent,
   };
   const listKey = dashboardListCacheKey(params);
   const initialCached = dashboardListCache.get(listKey);
@@ -329,6 +360,9 @@ export const useDashboardData = ({
   );
   const [totalCount, setTotalCount] = useState(
     () => initialCached?.totalCount ?? 0,
+  );
+  const [contentSearchTruncated, setContentSearchTruncated] = useState(
+    () => initialCached?.contentSearchTruncated ?? false,
   );
   const [isFetchingMore, setIsFetchingMore] = useState(false);
   const [isLoading, setIsLoading] = useState(() => !initialCached);
@@ -364,6 +398,7 @@ export const useDashboardData = ({
     setShownList({ key: listKey, params });
     setDrawings(cached?.drawings ?? placeholder ?? []);
     setTotalCount(cached?.totalCount ?? placeholder?.length ?? 0);
+    setContentSearchTruncated(cached?.contentSearchTruncated ?? false);
     setIsFetchingMore(false);
     setIsLoading(!cached);
   }
@@ -432,16 +467,39 @@ export const useDashboardData = ({
         const cacheRevision = listCacheRevision;
         const mutationRevision = drawingMutationRevision;
         const offset = append ? nextOffset.current : 0;
-        const options = { limit: pageSize, offset, sortField, sortDirection };
-        let result: { drawings: DrawingSummary[]; totalCount: number };
+        const options = {
+          limit: pageSize,
+          offset,
+          sortField,
+          sortDirection,
+          searchContent,
+        };
+        let result: {
+          drawings: DrawingSummary[];
+          totalCount: number;
+          contentSearchTruncated?: boolean;
+        };
         if (subcollectionIds.length > 0 && selectedCollectionId) {
           // Fork: the whole subtree in one go; there is no next page.
+          let wholeListTruncated = false;
           const all = await fetchCollectionWithSubcollections(
             selectedCollectionId,
             subcollectionIds,
-            { search: debouncedSearch, sortField, sortDirection },
+            {
+              search: debouncedSearch,
+              sortField,
+              sortDirection,
+              searchContent,
+              onContentSearchTruncated: () => {
+                wholeListTruncated = true;
+              },
+            },
           );
-          result = { drawings: all, totalCount: all.length };
+          result = {
+            drawings: all,
+            totalCount: all.length,
+            contentSearchTruncated: wholeListTruncated,
+          };
         } else {
           result = await (selectedCollectionId === "shared"
             ? api.getSharedDrawings(debouncedSearch, options)
@@ -452,16 +510,19 @@ export const useDashboardData = ({
         const next = append
           ? mergeUniqueDrawings(shownDrawings.current, result.drawings)
           : result.drawings;
+        const truncated = result.contentSearchTruncated === true;
         if (cacheRevision === listCacheRevision) {
           writeDashboardListCache(listKey, {
             drawings: next,
             totalCount: result.totalCount,
             collectionId: selectedCollectionId,
+            contentSearchTruncated: truncated,
           });
         }
         shownDrawings.current = next;
         setDrawings(next);
         setTotalCount(result.totalCount);
+        setContentSearchTruncated(truncated);
         nextOffset.current = offset + result.drawings.length;
         if (!append) onRefreshSuccess?.();
       } catch (err) {
@@ -510,6 +571,7 @@ export const useDashboardData = ({
       debouncedSearch,
       selectedCollectionId,
       subcollectionIds,
+      searchContent,
       pageSize,
       sortField,
       sortDirection,
@@ -554,6 +616,7 @@ export const useDashboardData = ({
     subcollectionIds,
     totalCount,
     setTotalCount,
+    contentSearchTruncated,
     isFetchingMore,
     isLoading,
     hasMore,

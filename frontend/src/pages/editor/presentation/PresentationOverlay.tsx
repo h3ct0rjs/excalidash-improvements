@@ -1,13 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Pointer, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize,
+  MonitorSpeaker,
+  Pointer,
+  X,
+} from "lucide-react";
 import clsx from "clsx";
 import { LaserLayer } from "./LaserLayer";
 import { prefersReducedMotion } from "./motion";
+import { openPresenterWindow } from "./presenterPopup";
+import { PresenterWindow } from "./PresenterWindow";
 import { SlideSvg } from "./SlideSvg";
 import { applyPresentationAction, presentationKeyAction } from "./slides";
 import type { PresentationScene } from "./renderSlide";
-import type { PresentationAction, Slide } from "./slides";
+import type { PresentationAction, Slide, SlideMove } from "./slides";
 
 type PresentationOverlayProps = {
   /** The drawing as it was when the presentation started. */
@@ -23,6 +32,8 @@ type PresentationOverlayProps = {
 };
 
 const FADE_MS = 200;
+const POPUP_BLOCKED = "Allow pop-ups to open the presenter view";
+const NOTICE_MS = 6000;
 
 /** One showing of a slide: a new one each time, so it is drawn anew. */
 type Showing = { index: number; serial: number };
@@ -86,6 +97,56 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
   const stageRef = useRef<HTMLDivElement>(null);
   const getScene = useCallback(() => scene, [scene]);
 
+  // Fork: the presenter view, a second window for the speaker. It is opened
+  // straight from the key or the click, which is what lets a browser allow
+  // the pop-up. The ref is what event handlers read; the state draws it.
+  const presenterRef = useRef<Window | null>(null);
+  const [presenter, setPresenter] = useState<Window | null>(null);
+  // Shown on the slide: toasts are not part of what is full screen.
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const closePresenter = useCallback(() => {
+    presenterRef.current?.close();
+    presenterRef.current = null;
+    setPresenter(null);
+  }, []);
+
+  const togglePresenter = useCallback(() => {
+    if (presenterRef.current && !presenterRef.current.closed) {
+      closePresenter();
+      return;
+    }
+    const opened = openPresenterWindow();
+    presenterRef.current = opened;
+    setPresenter(opened);
+    setNotice(opened ? null : POPUP_BLOCKED);
+  }, [closePresenter]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  // Leaving present mode takes the presenter window with it.
+  useEffect(
+    () => () => {
+      presenterRef.current?.close();
+      presenterRef.current = null;
+    },
+    [],
+  );
+
+  // Fork: opening a window ends full screen in most browsers, so there is a
+  // way back into it (F or the toolbar button).
+  const toggleFullscreen = useCallback(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    if (document.fullscreenElement === root)
+      document.exitFullscreen().catch(() => {});
+    else root.requestFullscreen?.().catch(() => {});
+  }, []);
+
   const run = useCallback(
     (action: PresentationAction) => {
       if (action === "exit") {
@@ -94,6 +155,14 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       }
       if (action === "laser") {
         setLaser((on) => !on);
+        return;
+      }
+      if (action === "presenter") {
+        togglePresenter();
+        return;
+      }
+      if (action === "fullscreen") {
+        toggleFullscreen();
         return;
       }
       // Under reduced motion the slide is simply replaced.
@@ -114,8 +183,9 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
         };
       });
     },
-    [onExit, slides.length],
+    [onExit, slides.length, toggleFullscreen, togglePresenter],
   );
+  const move = useCallback((action: SlideMove) => run(action), [run]);
 
   // The slide being left is dropped when the fade is over. Moving on before
   // that replaces it at once, so quick key presses are never held back.
@@ -185,7 +255,11 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
     let entered = false;
     const onChange = () => {
       if (document.fullscreenElement === root) entered = true;
-      else if (entered) onExit();
+      else if (presenterRef.current) {
+        // Fork: the presenter window took full screen away, or the speaker
+        // left it with F; the presentation goes on, and Esc still ends it.
+        entered = false;
+      } else if (entered) onExit();
     };
     document.addEventListener("fullscreenchange", onChange);
     root.requestFullscreen?.().catch(() => {});
@@ -251,6 +325,27 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       <p className="sr-only" aria-live="polite">
         Slide {index + 1} of {slides.length}: {slide.title}
       </p>
+      {notice ? (
+        <p
+          role="alert"
+          data-testid="presentation-notice"
+          className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-lg bg-black/80 px-4 py-2 text-sm text-white"
+        >
+          {notice}
+        </p>
+      ) : null}
+      {presenter ? (
+        <PresenterWindow
+          target={presenter}
+          scene={scene}
+          slides={slides}
+          index={index}
+          dark={dark}
+          onMove={move}
+          onExit={onExit}
+          onClose={closePresenter}
+        />
+      ) : null}
       <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-xl bg-black/70 px-2 py-1.5 opacity-40 transition-opacity focus-within:opacity-100 hover:opacity-100 group-hover:opacity-100">
         <button
           type="button"
@@ -286,6 +381,25 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
           title="Laser pointer (L)"
         >
           <Pointer size={18} />
+        </button>
+        <button
+          type="button"
+          className={clsx(button, presenter && "bg-white/25")}
+          onClick={() => run("presenter")}
+          aria-pressed={presenter !== null}
+          aria-label="Presenter view"
+          title="Presenter view: next slide, notes and timer in a second window (P)"
+        >
+          <MonitorSpeaker size={18} />
+        </button>
+        <button
+          type="button"
+          className={button}
+          onClick={() => run("fullscreen")}
+          aria-label="Full screen"
+          title="Full screen (F)"
+        >
+          <Maximize size={18} />
         </button>
         <button
           type="button"

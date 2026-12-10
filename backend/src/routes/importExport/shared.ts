@@ -55,6 +55,9 @@ export const excalidashManifestSchemaV1 = z.object({
       updatedAt: z.string().optional(),
     }),
   ),
+  // Fork: the user's stars (see backupFavorites.ts). Absent in older backups.
+  // Not validated here: a bad entry must not reject the backup.
+  favorites: z.unknown().optional(),
 });
 
 export const backupHistorySchema = z

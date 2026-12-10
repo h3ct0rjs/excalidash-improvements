@@ -25,6 +25,13 @@ import { useDashboardSelection } from "./dashboard/useDashboardSelection";
 import { useDashboardSort } from "./dashboard/useDashboardSort";
 import { useBatchExport } from "./dashboard/useBatchExport";
 import { useIncludeSubcollections } from "./dashboard/useIncludeSubcollections";
+import {
+  contentMatchEntries,
+  shouldSearchContent,
+  useSearchContent,
+  type ContentMatchEntry,
+} from "./dashboard/searchContent";
+import { ContentMatches } from "./dashboard/ContentMatches";
 import type { BatchExportFormat } from "../utils/batchExport";
 import { displayFontFamily } from "../utils/displayFont";
 import { preloadEditor } from "../editorRoute";
@@ -76,6 +83,12 @@ const DashboardView: React.FC = () => {
   const uploadFiles = useUploadFiles();
   const [includeSubcollections, setIncludeSubcollections] =
     useIncludeSubcollections();
+  // Fork: "Search inside drawings". Only sent with a term the server accepts.
+  const [searchContentEnabled, setSearchContentEnabled] = useSearchContent();
+  const searchContent = shouldSearchContent(
+    searchContentEnabled,
+    debouncedSearch,
+  );
   const batchExport = useBatchExport();
   const resetSelection = React.useCallback(() => {
     setSelectedIds(new Set());
@@ -99,6 +112,7 @@ const DashboardView: React.FC = () => {
     availableSubcollectionIds,
     subcollectionIds,
     setTotalCount,
+    contentSearchTruncated,
     isFetchingMore,
     isLoading,
     hasMore,
@@ -113,6 +127,7 @@ const DashboardView: React.FC = () => {
     sortDirection: sortConfig.direction,
     pageSize: PAGE_SIZE,
     includeSubcollections,
+    searchContent,
     onRefreshSuccess: resetSelection,
   });
   const [selectionView, setSelectionView] = useState(listKey);
@@ -160,8 +175,23 @@ const DashboardView: React.FC = () => {
   // Filter by the live search term while the debounced request is pending,
   // so each keystroke narrows the grid immediately.
   const sortedDrawings = React.useMemo(
-    () => drawings.filter((drawing) => matchesDrawingSearch(drawing, search)),
-    [drawings, search],
+    () =>
+      drawings.filter((drawing) =>
+        matchesDrawingSearch(drawing, search, searchContent),
+      ),
+    [drawings, search, searchContent],
+  );
+  // Fork: the text that matched inside each drawing, listed above the grid.
+  const contentMatches = React.useMemo(
+    () => (searchContent ? contentMatchEntries(sortedDrawings) : []),
+    [searchContent, sortedDrawings],
+  );
+  const openContentMatch = useCallback(
+    (entry: ContentMatchEntry) => {
+      prefetchDrawing(entry.id);
+      navigate(`/editor/${entry.id}`, { state: { drawingName: entry.name } });
+    },
+    [navigate],
   );
   const selection = useDashboardSelection({
     drawings: sortedDrawings,
@@ -332,6 +362,14 @@ const DashboardView: React.FC = () => {
         subcollectionCount={availableSubcollectionIds.length}
         includeSubcollections={includeSubcollections}
         onIncludeSubcollectionsChange={setIncludeSubcollections}
+        searchContent={searchContentEnabled}
+        onSearchContentChange={setSearchContentEnabled}
+      />{" "}
+      <ContentMatches
+        entries={contentMatches}
+        term={search}
+        truncated={searchContent && contentSearchTruncated}
+        onOpen={openContentMatch}
       />{" "}
       <div
         className="min-h-full select-none relative"

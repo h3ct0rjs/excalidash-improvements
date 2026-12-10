@@ -6,12 +6,17 @@ import {
   Link2,
   Play,
   Presentation,
+  Printer,
+  StickyNote,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import clsx from "clsx";
+import { notesSaverFor } from "./notesSaver";
+import { printDeck } from "./printDeck";
+import { SlideNotesEditor } from "./SlideNotesEditor";
 import { SlideSvg } from "./SlideSvg";
-import { moveItem, presentationLink } from "./slides";
+import { getSlides, hasSlideNotes, moveItem, presentationLink } from "./slides";
 import type { PresentationScene } from "./renderSlide";
 import type { Slide } from "./slides";
 
@@ -98,6 +103,9 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
   const [position, setPosition] = useState({ left: 12, top: 76 });
   const [dragged, setDragged] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // Fork: the slide whose speaker notes are open, and the print view.
+  const [notesOpen, setNotesOpen] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -131,6 +139,24 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
 
   if (!isOpen) return null;
 
+  // Fork: speaker notes are written by the hook that owns the editor.
+  const saveNotes = canEdit ? notesSaverFor(getScene) : null;
+
+  // Fork: "Print / save as PDF". The deck is read from the canvas as it is
+  // now, like a presentation is when it starts.
+  const printSlides = async () => {
+    const scene = getScene();
+    if (!scene || printing) return;
+    setPrinting(true);
+    try {
+      await printDeck(scene, getSlides(scene.elements), document.title);
+    } catch {
+      toast.error("Could not prepare the slides for printing");
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   const ids = slides.map((slide) => slide.id);
   const move = (from: number, to: number) => {
     if (to < 0 || to >= ids.length || from === to) return;
@@ -150,7 +176,7 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
         aria-hidden="true"
       />
       <div
-        className="ui-card fixed z-[160] flex max-h-[min(36rem,calc(100vh-5.75rem))] flex-col overflow-hidden"
+        className="ui-card fixed z-[160] flex max-h-[min(46rem,calc(100vh-5.75rem))] flex-col overflow-hidden"
         style={{
           ...position,
           width: `min(${PANEL_WIDTH}px, calc(100vw - 24px))`,
@@ -209,7 +235,8 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
               <li
                 key={slide.id}
                 data-testid="slide-row"
-                draggable={canEdit}
+                // Not while its notes are open: text is selected by dragging.
+                draggable={canEdit && notesOpen !== slide.id}
                 onDragStart={(event) => {
                   setDragged(slide.id);
                   event.dataTransfer.effectAllowed = "move";
@@ -229,73 +256,119 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
                   setDropTarget(null);
                 }}
                 className={clsx(
-                  "flex items-stretch gap-2 rounded-xl border-2 p-2",
+                  "flex flex-col gap-2 rounded-xl border-2 p-2",
                   dropTarget === slide.id && dragged !== slide.id
                     ? "border-indigo-500"
                     : "border-slate-200 dark:border-neutral-700",
                   dragged === slide.id && "opacity-50",
-                  canEdit && "cursor-grab",
+                  canEdit && notesOpen !== slide.id && "cursor-grab",
                 )}
               >
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 flex-col gap-1.5 text-left"
-                  onClick={() => onGoTo(slide.id)}
-                  title="Show this slide on the canvas"
-                >
-                  <SlideThumbnail
-                    getScene={getScene}
-                    frameId={slide.id}
-                    revision={revisions[slide.id] ?? ""}
-                    dark={dark}
-                    label={`Preview of ${slide.title}`}
-                  />
-                  <span className="flex items-baseline gap-2 text-sm">
-                    <span className="font-mono text-xs text-slate-500 dark:text-neutral-400">
-                      {index + 1}
-                    </span>
-                    <span className="truncate font-medium text-slate-900 dark:text-white">
-                      {slide.title}
-                    </span>
-                  </span>
-                </button>
-                <div className="flex flex-col justify-between">
+                <div className="flex items-stretch gap-2">
                   <button
                     type="button"
-                    className="ui-icon-button h-7 w-7"
-                    onClick={() => onPresent(index)}
-                    aria-label={`Present from ${slide.title}`}
-                    title="Present from this slide"
+                    className="flex min-w-0 flex-1 flex-col gap-1.5 text-left"
+                    onClick={() => onGoTo(slide.id)}
+                    title="Show this slide on the canvas"
                   >
-                    <Play size={13} />
+                    <SlideThumbnail
+                      getScene={getScene}
+                      frameId={slide.id}
+                      revision={revisions[slide.id] ?? ""}
+                      dark={dark}
+                      label={`Preview of ${slide.title}`}
+                    />
+                    <span className="flex items-baseline gap-2 text-sm">
+                      <span className="font-mono text-xs text-slate-500 dark:text-neutral-400">
+                        {index + 1}
+                      </span>
+                      <span className="truncate font-medium text-slate-900 dark:text-white">
+                        {slide.title}
+                      </span>
+                    </span>
                   </button>
-                  {canEdit ? (
-                    <>
+                  <div className="flex flex-col justify-between">
+                    <button
+                      type="button"
+                      className="ui-icon-button h-7 w-7"
+                      onClick={() => onPresent(index)}
+                      aria-label={`Present from ${slide.title}`}
+                      title="Present from this slide"
+                    >
+                      <Play size={13} />
+                    </button>
+                    {canEdit ? (
+                      <>
+                        <button
+                          type="button"
+                          className="ui-icon-button h-7 w-7"
+                          disabled={index === 0}
+                          onClick={() => move(index, index - 1)}
+                          aria-label={`Move ${slide.title} up`}
+                        >
+                          <ChevronUp size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-icon-button h-7 w-7"
+                          disabled={index === slides.length - 1}
+                          onClick={() => move(index, index + 1)}
+                          aria-label={`Move ${slide.title} down`}
+                        >
+                          <ChevronDown size={14} />
+                        </button>
+                      </>
+                    ) : null}
+                    {saveNotes ? (
                       <button
                         type="button"
-                        className="ui-icon-button h-7 w-7"
-                        disabled={index === 0}
-                        onClick={() => move(index, index - 1)}
-                        aria-label={`Move ${slide.title} up`}
+                        className="ui-icon-button relative h-7 w-7"
+                        onClick={() =>
+                          setNotesOpen((open) =>
+                            open === slide.id ? null : slide.id,
+                          )
+                        }
+                        aria-expanded={notesOpen === slide.id}
+                        aria-label={`Notes for ${slide.title}`}
+                        title="Speaker notes"
                       >
-                        <ChevronUp size={14} />
+                        <StickyNote size={13} />
+                        {hasSlideNotes(slide.notes) ? (
+                          <span
+                            data-testid="slide-notes-dot"
+                            className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-indigo-500"
+                          />
+                        ) : null}
                       </button>
-                      <button
-                        type="button"
-                        className="ui-icon-button h-7 w-7"
-                        disabled={index === slides.length - 1}
-                        onClick={() => move(index, index + 1)}
-                        aria-label={`Move ${slide.title} down`}
-                      >
-                        <ChevronDown size={14} />
-                      </button>
-                    </>
-                  ) : null}
+                    ) : null}
+                  </div>
                 </div>
+                {saveNotes && notesOpen === slide.id ? (
+                  <SlideNotesEditor
+                    slideId={slide.id}
+                    title={slide.title}
+                    stored={slide.notes}
+                    onSave={saveNotes}
+                  />
+                ) : null}
               </li>
             ))}
           </ol>
         )}
+        {slides.length > 0 ? (
+          <div className="flex justify-end border-t-2 border-slate-100 px-3 py-2 dark:border-neutral-800">
+            <button
+              type="button"
+              className="ui-button-secondary px-3 py-1.5 text-sm"
+              disabled={printing}
+              onClick={() => void printSlides()}
+              title="One page per slide; choose Save as PDF in the print dialog"
+            >
+              <Printer size={14} />
+              {printing ? "Preparing…" : "Print / save as PDF"}
+            </button>
+          </div>
+        ) : null}
       </div>
     </>,
     document.body,

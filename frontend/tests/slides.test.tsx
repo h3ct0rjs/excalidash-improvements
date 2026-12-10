@@ -2,14 +2,21 @@ import { describe, expect, it } from "vitest";
 import {
   applyPresentationAction,
   duplicateSlideOrderChanges,
+  formatElapsed,
   getSlides,
+  hasSlideNotes,
   moveItem,
+  normalizeSlideNotes,
   parsePresentationLink,
   presentationKeyAction,
   presentationLink,
+  presenterKeyAction,
+  SLIDE_NOTES_MAX,
   slideElements,
+  slideNotes,
   slideOrderChanges,
   slidesSignature,
+  withSlideNotes,
   withoutPresentationParams,
 } from "../src/pages/editor/presentation/slides";
 import type { SlideElement } from "../src/pages/editor/presentation/slides";
@@ -351,5 +358,106 @@ describe("laser pointer", () => {
     expect(presentationKeyAction("l")).toBe("laser");
     expect(presentationKeyAction("L")).toBe("laser");
     expect(presentationKeyAction("l", true)).toBe("laser");
+  });
+});
+
+describe("speaker notes", () => {
+  it("reads the notes of a frame, and none from anything that is not text", () => {
+    expect(
+      slideNotes(frame("a", 0, 0, { customData: { slideNotes: "Hi" } })),
+    ).toBe("Hi");
+    expect(slideNotes(frame("a", 0, 0))).toBe("");
+    for (const value of [null, 7, ["x"], { text: "x" }, true])
+      expect(
+        slideNotes(frame("a", 0, 0, { customData: { slideNotes: value } })),
+      ).toBe("");
+  });
+
+  it("puts them on the slides, so a deck carries its notes", () => {
+    const slides = getSlides([
+      frame("a", 0, 0, { customData: { slideOrder: 0, slideNotes: "One" } }),
+      frame("b", 900, 0),
+    ]);
+    expect(slides.map((slide) => slide.notes)).toEqual(["One", ""]);
+  });
+
+  it("caps the length and uses one kind of line end", () => {
+    expect(normalizeSlideNotes("a\r\nb\rc\nd")).toBe("a\nb\nc\nd");
+    const long = "x".repeat(SLIDE_NOTES_MAX + 50);
+    expect(normalizeSlideNotes(long)).toHaveLength(SLIDE_NOTES_MAX);
+    expect(
+      slideNotes(frame("a", 0, 0, { customData: { slideNotes: long } })),
+    ).toHaveLength(SLIDE_NOTES_MAX);
+    expect(withSlideNotes(null, long).slideNotes).toHaveLength(SLIDE_NOTES_MAX);
+  });
+
+  it("keeps the rest of the frame's data when notes are written", () => {
+    const data = { slideOrder: 2, animation: { type: "pulse" } };
+    expect(withSlideNotes(data, "Say hello\nthen wait")).toEqual({
+      ...data,
+      slideNotes: "Say hello\nthen wait",
+    });
+    // The data it was given is left alone.
+    expect(data).toEqual({ slideOrder: 2, animation: { type: "pulse" } });
+    expect(withSlideNotes(undefined, "x")).toEqual({ slideNotes: "x" });
+  });
+
+  it("removes the entry when the notes are emptied", () => {
+    const data = { slideOrder: 1, slideNotes: "old" };
+    expect(withSlideNotes(data, "")).toEqual({ slideOrder: 1 });
+    expect(withSlideNotes(data, "  \n ")).toEqual({ slideOrder: 1 });
+    expect(withSlideNotes(null, "")).toEqual({});
+  });
+
+  it("knows which slides have notes", () => {
+    expect(hasSlideNotes("x")).toBe(true);
+    expect(hasSlideNotes("")).toBe(false);
+    expect(hasSlideNotes(" \n\t")).toBe(false);
+  });
+
+  it("keeps markup in notes as the text it is", () => {
+    const text = '<img src=x onerror="alert(1)">';
+    expect(withSlideNotes(null, text).slideNotes).toBe(text);
+  });
+});
+
+describe("presenter view", () => {
+  it("is toggled with P and full screen with F", () => {
+    expect(presentationKeyAction("p")).toBe("presenter");
+    expect(presentationKeyAction("P")).toBe("presenter");
+    expect(presentationKeyAction("f")).toBe("fullscreen");
+    expect(presentationKeyAction("F")).toBe("fullscreen");
+  });
+
+  it("drives the presentation with the same keys from its own window", () => {
+    for (const key of ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"])
+      expect(presenterKeyAction(key)).toBe("next");
+    for (const key of ["ArrowLeft", "ArrowUp", "PageUp"])
+      expect(presenterKeyAction(key)).toBe("previous");
+    expect(presenterKeyAction("Home")).toBe("first");
+    expect(presenterKeyAction("End")).toBe("last");
+    expect(presenterKeyAction("Escape")).toBe("exit");
+    expect(presenterKeyAction("p")).toBe("presenter");
+  });
+
+  it("leaves alone the keys that belong to the audience's screen", () => {
+    expect(presenterKeyAction("l")).toBeNull();
+    expect(presenterKeyAction("f")).toBeNull();
+    expect(presenterKeyAction("x")).toBeNull();
+    // A focused button is pressed by Space and Enter.
+    expect(presenterKeyAction(" ", true)).toBeNull();
+    expect(presenterKeyAction("Enter", true)).toBeNull();
+    expect(presenterKeyAction("ArrowRight", true)).toBe("next");
+  });
+
+  it("formats the elapsed time", () => {
+    expect(formatElapsed(0)).toBe("0:00");
+    expect(formatElapsed(999)).toBe("0:00");
+    expect(formatElapsed(65_000)).toBe("1:05");
+    expect(formatElapsed(59 * 60_000 + 59_000)).toBe("59:59");
+    expect(formatElapsed(3_600_000)).toBe("1:00:00");
+    expect(formatElapsed(3_600_000 + 125_000)).toBe("1:02:05");
+    expect(formatElapsed(-5)).toBe("0:00");
+    expect(formatElapsed(Number.NaN)).toBe("0:00");
   });
 });

@@ -67,3 +67,23 @@ test.describe("Error pages", () => {
     expect(await icon.text()).toContain("#8f6fe8");
   });
 });
+
+// Fork: the error pages follow the language setting, which starts as the
+// browser's language.
+test.describe("Error pages in Spanish", () => {
+  test.use({ locale: "es-CO" });
+
+  test("an unknown address shows the 404 page in Spanish", async ({ page }) => {
+    await page.goto("/no-such-page/at-all");
+
+    await expect(
+      page.getByRole("heading", { name: "Página no encontrada" }),
+    ).toBeVisible();
+    await expect(page.getByText("404 NoSuchKey")).toBeVisible();
+    await expect(page).toHaveTitle(/Página no encontrada/);
+    await expect(page.getByLabel("Pausar animación")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Volver al panel" }),
+    ).toBeVisible();
+  });
+});

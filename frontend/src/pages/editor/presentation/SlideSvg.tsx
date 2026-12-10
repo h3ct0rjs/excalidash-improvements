@@ -9,6 +9,8 @@ type SlideSvgProps = {
   revision: string;
   dark: boolean;
   animated: boolean;
+  /** Fork: for a slide drawn in another window, which has no fonts loaded. */
+  inlineFonts?: boolean;
   className?: string;
   label: string;
 };
@@ -20,6 +22,7 @@ export const SlideSvg: React.FC<SlideSvgProps> = ({
   revision,
   dark,
   animated,
+  inlineFonts = false,
   className,
   label,
 }) => {
@@ -31,7 +34,7 @@ export const SlideSvg: React.FC<SlideSvgProps> = ({
     if (!scene) return;
     let active = true;
     setError(null);
-    renderSlideSvg(scene, frameId, { dark, animated }).then(
+    renderSlideSvg(scene, frameId, { dark, animated, inlineFonts }).then(
       (svg) => {
         if (active) hostRef.current?.replaceChildren(svg);
       },
@@ -42,7 +45,7 @@ export const SlideSvg: React.FC<SlideSvgProps> = ({
     return () => {
       active = false;
     };
-  }, [getScene, frameId, revision, dark, animated]);
+  }, [getScene, frameId, revision, dark, animated, inlineFonts]);
 
   return (
     <div className={className} role="img" aria-label={label}>

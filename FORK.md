@@ -58,10 +58,28 @@ With drawings selected, the download button in the selection toolbar exports the
 
 "Include subcollections" shows the drawings of the open collection and of everything under it. The choice is kept in the browser. In that mode the dashboard loads each collection whole and sorts in the browser, so there is no paging. `pages/dashboard/useIncludeSubcollections.ts`.
 
+### Speaker notes, presenter view and PDF
+
+Each slide can carry notes, kept in the frame's `customData.slideNotes`. While presenting, P opens a presenter window (current slide, next slide, notes, timer); its keys drive the presentation. "Print / save as PDF" in the Slides panel builds a print document with one page per slide and opens the browser's print dialog. `pages/editor/presentation/{SlideNotesEditor,PresenterWindow}.tsx`, `presenterPopup.ts`, `printDocument.ts`, `printDeck.ts`.
+
+### Minimap
+
+A toggle in the editor header shows an overview of the scene with the viewport; clicking or dragging in it moves the canvas. Off by default, kept in the browser. `pages/editor/minimap/`.
+
+### Search inside drawings
+
+With the toggle next to the dashboard search on, the drawings lists take `searchContent=1` and also match the text of text elements and the names of frames, within the same access rules as the list. Matches carry a `contentMatch` snippet. There is no index: at most the 300 newest candidates are checked, and the response says so with `contentSearchTruncated`. `backend/src/routes/dashboard/drawingContentSearch.ts`.
+
+### Favorites in backups
+
+The account backup's manifest has an optional `favorites` list (stars on the user's own drawings); the import restores them onto the new ids. Old backups import as before. `backend/src/routes/importExport/backupFavorites.ts`.
+
 ### Smaller additions
 
 - A star in the editor header marks the drawing as a favorite.
 - The command palette offers "New from template: <name>" (`utils/templates.ts` `createDrawingFromTemplate`).
+- The 404 and error pages are in Spanish for a Spanish language setting or browser.
+- The password-reset email names the app ExcaliMagic (`backend/src/mail/appName.ts`).
 - The animation export has a "Transparent background" option for GIF (`animation-export/gifTransparency.ts`): one-bit transparency, each frame replaces the previous one.
 
 ### Wizard mark and error pages

@@ -4,6 +4,19 @@ Registro de lo que se va añadiendo a este fork, versión por versión, con la m
 
 Cada versión se publica como `ghcr.io/h3ct0rjs/excalidash-frontend` y `excalidash-backend` con la misma etiqueta.
 
+## 0.7.0-animate.15 — 2026-12-10
+
+**Segundo lote del backlog** (ROADMAP 6, 12, 13, 15, 17 y 20)
+
+- **Notas y vista de presentador** (13): cada diapositiva puede llevar notas (botón "Notes" en su fila del panel Slides). Al presentar, la tecla P abre una ventana aparte con la diapositiva actual, la siguiente, las notas y un cronómetro; el público solo ve la diapositiva.
+- **PDF de la baraja** (15): "Print / save as PDF" en el panel Slides abre el diálogo de impresión con una página por diapositiva. PPTX sigue pendiente.
+- **Minimapa** (17): botón nuevo en la cabecera del editor; clic o arrastre en el minimapa mueve el lienzo. Apagado por defecto.
+- **Búsqueda dentro de los dibujos** (20): interruptor junto al buscador del panel; encuentra texto de los dibujos y nombres de marcos, y muestra el fragmento encontrado. Revisa como mucho los 300 candidatos más recientes por búsqueda.
+- **Favoritos en respaldos** (6): el respaldo de cuenta guarda las estrellas de tus dibujos y la importación las restaura.
+- **Páginas de error en español** (12): la 404 y la de error siguen el idioma de la preferencia o del navegador.
+- El correo de restablecer contraseña dice ExcaliMagic.
+- Frontend y backend, sin cambios de base de datos.
+
 ## 0.7.0-animate.14 — 2026-12-10
 
 **Lote de mejoras del backlog** (ROADMAP 3, 4, 5, 6, 7 y 9)

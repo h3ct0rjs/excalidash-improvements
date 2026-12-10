@@ -14,6 +14,7 @@ import {
   Inbox,
   Search,
   Square,
+  TextSearch,
   Trash2,
   Upload,
   X,
@@ -88,6 +89,9 @@ type DashboardToolbarProps = {
   subcollectionCount?: number;
   includeSubcollections?: boolean;
   onIncludeSubcollectionsChange?: (value: boolean) => void;
+  /** Fork: whether the search also looks at the text inside drawings. */
+  searchContent?: boolean;
+  onSearchContentChange?: (value: boolean) => void;
 };
 
 export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
@@ -125,6 +129,8 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
   subcollectionCount = 0,
   includeSubcollections = false,
   onIncludeSubcollectionsChange,
+  searchContent = false,
+  onSearchContentChange,
 }) => {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const isExporting = exportProgress !== null;
@@ -169,6 +175,28 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
             </kbd>
           )}
         </div>
+        {onSearchContentChange && (
+          // Fork: also search the text and frame names inside drawings.
+          <button
+            type="button"
+            onClick={() => onSearchContentChange(!searchContent)}
+            aria-pressed={searchContent}
+            aria-label="Search inside drawings"
+            data-testid="search-content-toggle"
+            title={
+              searchContent
+                ? "Searching names and the text inside drawings"
+                : "Also search the text inside drawings"
+            }
+            className={clsx(
+              "ui-icon-button h-[42px] w-[42px]",
+              searchContent &&
+                "bg-indigo-50 text-indigo-700 dark:bg-neutral-700 dark:text-indigo-300",
+            )}
+          >
+            <TextSearch size={18} strokeWidth={2.5} />
+          </button>
+        )}
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
           <PlayfulSelect
             ariaLabel="Sort drawings"
