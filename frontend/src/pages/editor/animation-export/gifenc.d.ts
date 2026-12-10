@@ -10,6 +10,10 @@ declare module "gifenc" {
         delay?: number;
         repeat?: number;
         first?: boolean;
+        transparent?: boolean;
+        transparentIndex?: number;
+        /** GIF disposal method; -1 lets the encoder choose */
+        dispose?: number;
       },
     ) => void;
     finish: () => void;

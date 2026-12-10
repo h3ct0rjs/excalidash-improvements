@@ -10,7 +10,7 @@ Status: `planned` · `in progress` · `done`
 | 2   | Command palette (Cmd+K)             | frontend           | S    | done    |
 | 3   | Presentations                       | frontend           | L    | done    |
 | 4   | Templates                           | frontend           | S    | done    |
-| 5   | Batch export                        | frontend           | M    | planned |
+| 5   | Batch export                        | frontend           | M    | done    |
 | 6   | Favorites and recents               | frontend + backend | M    | done    |
 | 7   | Nested collections                  | frontend + backend | L    | done    |
 | 8   | Library search                      | frontend (editor)  | S    | done    |
@@ -57,14 +57,14 @@ Use Excalidraw frames as slides. Pairs with the animation panel this fork alread
 - [x] Each slide's animations from the Animate panel play when the slide is shown
 - [x] Slide order is stored in each frame's `customData.slideOrder`, so the backend stays untouched; frames without an order follow in reading order
 - [x] Present from a shared read-only link (reordering needs edit access)
-- [ ] Link that opens straight into present mode, optionally at a given slide and auto-advancing
+- [x] Link that opens straight into present mode (`?present=1`, optionally `&slide=N` and `&auto=SECONDS`), with a "Copy presentation link" button in the panel
 - [ ] Reveal the elements of a slide step by step
-- [ ] Laser pointer while presenting
-- [ ] Transitions between slides
+- [x] Laser pointer while presenting (L or the toolbar button)
+- [x] Cross-fade between slides
 - [ ] Follow edits made while presenting (today the deck is the drawing as it was when the presentation started)
 - [ ] Add a slide from the panel, from a few layouts
-- [ ] Slides pasted or made from a template keep the order number they had; give them the last place instead
-- [ ] Draw thumbnails only for the rows on screen (large decks)
+- [x] Slides pasted or made from a template keep the order number they had; give them the last place instead
+- [x] Draw thumbnails only for the rows on screen (large decks)
 
 ## 4. Templates
 
@@ -73,13 +73,15 @@ Start a new drawing from an existing one. A template is any drawing kept in your
 - [x] Once that collection exists, the **New Drawing** button gets a menu listing its drawings
 - [x] Picking one makes a copy with the template's name, in the collection on screen (Unorganized when that is the Templates collection itself), and opens it
 - [x] Creating from a template reuses the existing duplicate endpoint, so the backend is untouched
-- [ ] Templates in the command palette
+- [x] Templates in the command palette
 - [ ] Templates shared with other users (today each user has their own)
 
 ## 5. Batch export
 
-- [ ] Check what the existing backup/export already covers
-- [ ] Select several drawings, or a whole collection, and download a zip of PNG, SVG or `.excalidraw` files
+- [x] Check what the existing backup/export already covers
+- [x] Select several drawings, or a whole collection, and download a zip of PNG, SVG or `.excalidraw` files
+- [ ] PDF as an export format
+- [ ] Remember "Include subcollections" with the account instead of the browser (needs a backend preference)
 
 ## 6. Favorites and recents
 
@@ -89,7 +91,7 @@ Stars and "recently opened" are per user and stored on the server (`DrawingMark`
 - [x] The five most recently opened drawings are listed in the sidebar
 - [x] Trashed drawings, and drawings no longer shared with the user, drop out of both lists
 - [x] Backend image built and published from this fork (`publish-backend.yml`)
-- [ ] Star toggle inside the editor
+- [x] Star toggle inside the editor
 - [ ] Favorites in backups (a restored account starts without stars)
 
 ## 7. Nested collections
@@ -100,7 +102,7 @@ Stars and "recently opened" are per user and stored on the server (`DrawingMark`
 - [x] Deleting a collection moves its subcollections up one level and its drawings to Unorganized, as before
 - [x] Sharing: a share covers the drawings of that one collection, not its subcollections; a recipient sees shared collections as a flat list
 - [x] Backups keep the tree (`parentId` in the manifest)
-- [ ] Selecting a collection on the dashboard also showing the drawings of its subcollections
+- [x] Selecting a collection on the dashboard also showing the drawings of its subcollections ("Include subcollections" toggle, remembered per browser)
 - [ ] Sharing a whole subtree
 
 ## 8. Library search
@@ -117,7 +119,7 @@ Google Slides and most office tools do not play an animated SVG, so the animatio
 - [x] **Export animation** button in the editor header: GIF, or a video (MP4 where the browser can record it, otherwise WebM)
 - [x] Also reachable from the Animate panel and its preview dialog (**Export GIF / video**)
 - [x] Size, frame rate and length options; the length defaults to the shortest clip that repeats without a jump
-- [ ] Transparent background for GIF
+- [x] Transparent background for GIF
 - [ ] Encode video faster than real time (WebCodecs) instead of recording it
 
 ## 10. Group and shape animation

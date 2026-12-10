@@ -22,6 +22,8 @@ type UseDashboardDrawingActionsParams = {
   setDrawings: React.Dispatch<React.SetStateAction<DrawingSummary[]>>;
   collections: Collection[];
   selectedCollectionId: string | null | undefined;
+  /** Fork: subcollections listed together with the open collection. */
+  subcollectionIds?: readonly string[];
   selectedIds: Set<string>;
   setSelectedIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   setTotalCount: React.Dispatch<React.SetStateAction<number>>;
@@ -57,6 +59,7 @@ export const useDashboardDrawingActions = ({
   setDrawings,
   collections,
   selectedCollectionId,
+  subcollectionIds,
   selectedIds,
   setSelectedIds,
   setTotalCount,
@@ -251,7 +254,9 @@ export const useDashboardDrawingActions = ({
         const staysInView =
           selectedCollectionId === undefined
             ? collectionId !== "trash"
-            : collectionId === selectedCollectionId;
+            : collectionId === selectedCollectionId ||
+              (collectionId !== null &&
+                !!subcollectionIds?.includes(collectionId));
         return staysInView ? { ...drawing, collectionId } : null;
       });
       setSelectedIds(
@@ -263,7 +268,13 @@ export const useDashboardDrawingActions = ({
         "Failed to move drawing:",
       );
     },
-    [applyDrawingChanges, changeDrawings, selectedCollectionId, setSelectedIds],
+    [
+      applyDrawingChanges,
+      changeDrawings,
+      selectedCollectionId,
+      subcollectionIds,
+      setSelectedIds,
+    ],
   );
 
   const handleDeleteDrawing = useCallback(

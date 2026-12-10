@@ -67,6 +67,9 @@ export const AnimationExportDialog: React.FC<Props> = ({
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(darkByDefault);
   const [format, setFormat] = useState<AnimationExportFormat>("gif");
+  // Fork: only a GIF can leave the background out.
+  const [transparent, setTransparent] = useState(false);
+  const transparentGif = format === "gif" && transparent;
   const [scale, setScale] = useState(2);
   const [fps, setFps] = useState(DEFAULT_FPS.gif);
   const [seconds, setSeconds] = useState("");
@@ -97,7 +100,7 @@ export const AnimationExportDialog: React.FC<Props> = ({
           elements: scene.elements as any,
           appState: {
             ...scene.appState,
-            exportBackground: true,
+            exportBackground: !transparentGif,
             exportEmbedScene: false,
             exportWithDarkMode: dark,
             viewBackgroundColor:
@@ -114,7 +117,7 @@ export const AnimationExportDialog: React.FC<Props> = ({
     return () => {
       active = false;
     };
-  }, [isOpen, dark, getScene]);
+  }, [isOpen, dark, transparentGif, getScene]);
 
   const loop = useMemo(() => {
     if (!svg) {
@@ -177,6 +180,7 @@ export const AnimationExportDialog: React.FC<Props> = ({
         fps,
         durationMs,
         background: "#ffffff",
+        transparent: transparentGif,
         onProgress: setProgress,
         signal: controller.signal,
       });
@@ -318,6 +322,17 @@ export const AnimationExportDialog: React.FC<Props> = ({
             />
             Dark mode
           </label>
+          {format === "gif" ? (
+            <label className="flex items-center gap-1.5 font-medium">
+              <input
+                type="checkbox"
+                checked={transparent}
+                disabled={busy}
+                onChange={(event) => setTransparent(event.target.checked)}
+              />
+              Transparent background
+            </label>
+          ) : null}
           {size && loop?.count ? (
             <span data-testid="animation-export-summary">
               {size.width} × {size.height} px · {getFrameCount(durationMs, fps)}{" "}

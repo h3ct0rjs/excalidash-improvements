@@ -1,4 +1,9 @@
-import { noteDrawingOpened } from "../components/sidebar/drawingMarksStore";
+import {
+  noteDrawingOpened,
+  setDrawingFavorite,
+  useDrawingMarks,
+  useIsFavorite,
+} from "../components/sidebar/drawingMarksStore";
 import "@excalidraw/excalidraw/index.css";
 import * as api from "../api";
 import React, { useCallback, useEffect, useState, useRef } from "react";
@@ -12,7 +17,7 @@ import { useEditorChrome } from "./editor/useEditorChrome";
 import { useEditorAutoHide } from "./editor/useEditorAutoHide";
 import { useEditorIdentity } from "./editor/useEditorIdentity";
 import { EditorDialogs } from "./editor/EditorDialogs";
-import { EditorView } from "./editor/EditorView";
+import { EditorView, FavoriteToggle } from "./editor/EditorView";
 import { AnimationExportDialog } from "./editor/animation-export/AnimationExportDialog";
 import { PresentationOverlay } from "./editor/presentation/PresentationOverlay";
 import { SlidesPanel } from "./editor/presentation/SlidesPanel";
@@ -37,6 +42,26 @@ export const Editor: React.FC = () => {
   // Keep a departing drawing's queue and refs alive for its unmount flush,
   // while the next drawing starts with its own scene, version and permissions.
   return <ExcalidrawEditor key={id} />;
+};
+
+// Fork: the star in the editor's header. It reads and writes the same store
+// as the dashboard cards and the sidebar. Only mounted for someone who has
+// favorites, so a signed-out visitor of a shared link asks the server nothing.
+const EditorFavorite: React.FC<{
+  id: string;
+  name: string;
+  userKey: string | null;
+}> = ({ id, name, userKey }) => {
+  useDrawingMarks(userKey);
+  const isFavorite = useIsFavorite(id);
+  // Null against a backend without the fork's marks routes.
+  if (isFavorite === null) return null;
+  return (
+    <FavoriteToggle
+      isFavorite={isFavorite}
+      onToggle={() => void setDrawingFavorite({ id, name }, !isFavorite)}
+    />
+  );
 };
 
 const ExcalidrawEditor: React.FC = () => {
@@ -391,6 +416,14 @@ const ExcalidrawEditor: React.FC = () => {
       window.removeEventListener("excalidraw-animate:export-media", open);
   }, []);
 
+  // Fork: same rule as the "Recent" list above, and never on a shared link.
+  const canStar =
+    !!id &&
+    isReady &&
+    !loadError &&
+    !location.pathname.startsWith("/shared/") &&
+    (authEnabled === false || !!userId);
+
   const slidesButtonRef = useRef<HTMLButtonElement>(null);
   const presentation = usePresentation(excalidrawAPI, canEdit, isReady);
 
@@ -420,6 +453,15 @@ const ExcalidrawEditor: React.FC = () => {
         historyPreview={isHistoryOpen ? historyPreview : null}
         historyButtonRef={historyButtonRef}
         shareButtonRef={shareButtonRef}
+        favoriteButton={
+          canStar && id ? (
+            <EditorFavorite
+              id={id}
+              name={drawingName}
+              userKey={userId ?? null}
+            />
+          ) : null
+        }
         isRenaming={isRenaming}
         isSavingOnLeave={isSavingOnLeave}
         isSceneLoading={isSceneLoading}
@@ -482,6 +524,7 @@ const ExcalidrawEditor: React.FC = () => {
           scene={presentation.presenting.scene}
           slides={presentation.presenting.slides}
           startIndex={presentation.presenting.startIndex}
+          autoAdvance={presentation.presenting.autoAdvance}
           dark={theme === "dark"}
           onExit={presentation.stopPresenting}
           returnFocusRef={slidesButtonRef}

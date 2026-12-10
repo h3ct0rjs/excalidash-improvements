@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -12,6 +13,7 @@ import { mergeUniqueDrawings } from "./pagination";
 import { invalidateDrawingPreview } from "../../components/drawing-card/previewCache";
 import { invalidatePrefetchedDrawing } from "../../utils/drawingPrefetch";
 import { subscribeCollectionsChanged } from "../../components/sidebar/collectionEvents";
+import { descendantCollectionIds } from "../../utils/collectionTree";
 
 type SelectedCollectionId = string | null | undefined;
 
@@ -26,7 +28,14 @@ type ListParams = {
   search: string;
   sortField: DrawingSortField;
   sortDirection: SortDirection;
+  /**
+   * Fork: subcollections whose drawings are shown with the collection's own;
+   * empty unless "Include subcollections" is on and there are some.
+   */
+  subcollectionIds: string[];
 };
+
+const NO_SUBCOLLECTIONS: string[] = [];
 
 const MAX_CACHED_LISTS = 24;
 const dashboardListCache = new Map<string, CachedListSnapshot>();
@@ -50,6 +59,7 @@ const dashboardListCacheKey = ({
   search,
   sortField,
   sortDirection,
+  subcollectionIds,
 }: ListParams): string =>
   JSON.stringify([
     selectedCollectionId,
@@ -57,6 +67,7 @@ const dashboardListCacheKey = ({
     search,
     sortField,
     sortDirection,
+    ...(subcollectionIds.length > 0 ? [subcollectionIds] : []),
   ]);
 
 const writeDashboardListCache = (
@@ -165,9 +176,20 @@ const derivePlaceholder = (
   collections: Collection[],
 ): DrawingSummary[] | null => {
   const target = next.selectedCollectionId;
+  const allDrawings: ListParams = {
+    ...next,
+    selectedCollectionId: undefined,
+    subcollectionIds: NO_SUBCOLLECTIONS,
+  };
+  const inTarget = (drawing: DrawingSummary) =>
+    drawing.collectionId === target ||
+    (drawing.collectionId !== null &&
+      next.subcollectionIds.includes(drawing.collectionId));
   let source: DrawingSummary[] | undefined;
   if (target === previous.selectedCollectionId) {
-    source = current;
+    // Fork: turning "Include subcollections" off leaves the collection's own.
+    source =
+      previous.subcollectionIds.length > 0 ? current.filter(inTarget) : current;
   } else if (
     target === null ||
     collections.some((c) => c.id === target && c.isOwner !== false)
@@ -176,13 +198,12 @@ const derivePlaceholder = (
     const all =
       previous.selectedCollectionId === undefined
         ? current
-        : dashboardListCache.get(
-            dashboardListCacheKey({ ...next, selectedCollectionId: undefined }),
-          )?.drawings;
-    source = all?.filter((drawing) => drawing.collectionId === target);
+        : dashboardListCache.get(dashboardListCacheKey({ ...allDrawings }))
+            ?.drawings;
+    source = all?.filter(inTarget);
   } else if (target === undefined) {
     source = dashboardListCache.get(
-      dashboardListCacheKey({ ...next, selectedCollectionId: undefined }),
+      dashboardListCacheKey({ ...allDrawings }),
     )?.drawings;
   }
   if (!source) return null;
@@ -196,12 +217,72 @@ const derivePlaceholder = (
 const sameCollections = (a: Collection[], b: Collection[]) =>
   a === b || JSON.stringify(a) === JSON.stringify(b);
 
+// Fork: the server lists one collection per request, so a collection shown
+// with its subcollections is fetched whole, one collection at a time, and
+// sorted here. 200 is the server's largest page.
+const WHOLE_LIST_PAGE_SIZE = 200;
+const WHOLE_LIST_CONCURRENCY = 4;
+
+type WholeListOptions = {
+  search?: string;
+  sortField: DrawingSortField;
+  sortDirection: SortDirection;
+};
+
+const fetchWholeCollection = async (
+  collectionId: string,
+  { search, sortField, sortDirection }: WholeListOptions,
+): Promise<DrawingSummary[]> => {
+  let drawings: DrawingSummary[] = [];
+  for (let offset = 0; ;) {
+    const page = await api.getDrawings(search, collectionId, {
+      limit: WHOLE_LIST_PAGE_SIZE,
+      offset,
+      sortField,
+      sortDirection,
+    });
+    drawings = mergeUniqueDrawings(drawings, page.drawings);
+    offset += page.drawings.length;
+    if (page.drawings.length === 0 || offset >= page.totalCount) break;
+  }
+  return drawings;
+};
+
+/**
+ * Every drawing of `collectionId` and of the given subcollections, in the
+ * given order. A subcollection that has just been deleted or unshared is
+ * skipped; a failure of the collection itself is thrown.
+ */
+export const fetchCollectionWithSubcollections = async (
+  collectionId: string,
+  subcollectionIds: readonly string[],
+  options: WholeListOptions,
+): Promise<DrawingSummary[]> => {
+  let drawings = await fetchWholeCollection(collectionId, options);
+  for (let i = 0; i < subcollectionIds.length; i += WHOLE_LIST_CONCURRENCY) {
+    const lists = await Promise.all(
+      subcollectionIds.slice(i, i + WHOLE_LIST_CONCURRENCY).map((id) =>
+        fetchWholeCollection(id, options).catch((error) => {
+          if (isAccessDenied(error)) return [] as DrawingSummary[];
+          throw error;
+        }),
+      ),
+    );
+    for (const list of lists) drawings = mergeUniqueDrawings(drawings, list);
+  }
+  return subcollectionIds.length > 0
+    ? sortDrawings(drawings, options.sortField, options.sortDirection)
+    : drawings;
+};
+
 type UseDashboardDataOptions = {
   debouncedSearch: string;
   selectedCollectionId: SelectedCollectionId;
   sortField: DrawingSortField;
   sortDirection: SortDirection;
   pageSize: number;
+  /** Fork: also list the drawings of the open collection's subcollections. */
+  includeSubcollections?: boolean;
   onRefreshSuccess?: () => void;
 };
 
@@ -211,21 +292,40 @@ export const useDashboardData = ({
   sortField,
   sortDirection,
   pageSize,
+  includeSubcollections = false,
   onRefreshSuccess,
 }: UseDashboardDataOptions) => {
+  const [collections, setCollections] = useState<Collection[]>(
+    () => cachedCollections,
+  );
+  // Fork: the subcollections of the open collection. Only the user's own
+  // collections nest; the trash and shared views are not collections.
+  const availableSubcollectionIds = useMemo(
+    () =>
+      typeof selectedCollectionId === "string" &&
+      selectedCollectionId !== "trash" &&
+      selectedCollectionId !== "shared"
+        ? descendantCollectionIds(collections, selectedCollectionId).filter(
+            (id) => id !== "trash",
+          )
+        : NO_SUBCOLLECTIONS,
+    [collections, selectedCollectionId],
+  );
+  const subcollectionIds =
+    includeSubcollections && availableSubcollectionIds.length > 0
+      ? availableSubcollectionIds
+      : NO_SUBCOLLECTIONS;
   const params: ListParams = {
     selectedCollectionId,
     search: debouncedSearch,
     sortField,
     sortDirection,
+    subcollectionIds,
   };
   const listKey = dashboardListCacheKey(params);
   const initialCached = dashboardListCache.get(listKey);
   const [drawings, setDrawings] = useState<DrawingSummary[]>(
     () => initialCached?.drawings ?? [],
-  );
-  const [collections, setCollections] = useState<Collection[]>(
-    () => cachedCollections,
   );
   const [totalCount, setTotalCount] = useState(
     () => initialCached?.totalCount ?? 0,
@@ -333,9 +433,20 @@ export const useDashboardData = ({
         const mutationRevision = drawingMutationRevision;
         const offset = append ? nextOffset.current : 0;
         const options = { limit: pageSize, offset, sortField, sortDirection };
-        const result = await (selectedCollectionId === "shared"
-          ? api.getSharedDrawings(debouncedSearch, options)
-          : api.getDrawings(debouncedSearch, selectedCollectionId, options));
+        let result: { drawings: DrawingSummary[]; totalCount: number };
+        if (subcollectionIds.length > 0 && selectedCollectionId) {
+          // Fork: the whole subtree in one go; there is no next page.
+          const all = await fetchCollectionWithSubcollections(
+            selectedCollectionId,
+            subcollectionIds,
+            { search: debouncedSearch, sortField, sortDirection },
+          );
+          result = { drawings: all, totalCount: all.length };
+        } else {
+          result = await (selectedCollectionId === "shared"
+            ? api.getSharedDrawings(debouncedSearch, options)
+            : api.getDrawings(debouncedSearch, selectedCollectionId, options));
+        }
         if (!isCurrent() || mutationRevision !== drawingMutationRevision)
           return;
         const next = append
@@ -398,6 +509,7 @@ export const useDashboardData = ({
       listKey,
       debouncedSearch,
       selectedCollectionId,
+      subcollectionIds,
       pageSize,
       sortField,
       sortDirection,
@@ -438,6 +550,8 @@ export const useDashboardData = ({
     setDrawings,
     collections,
     setCollections,
+    availableSubcollectionIds,
+    subcollectionIds,
     totalCount,
     setTotalCount,
     isFetchingMore,

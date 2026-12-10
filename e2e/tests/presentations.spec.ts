@@ -273,4 +273,131 @@ test.describe("Presentations", () => {
       await deleteDrawing(request, drawing.id);
     }
   });
+
+  test("a link with ?present=1 opens straight into present mode", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `DeckLink_${Date.now()}`,
+      elements: deck(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}?present=1&slide=2`);
+      const show = page.getByRole("dialog", { name: "Presentation" });
+      await expect(show).toBeVisible();
+      await expect(show.getByTestId("slide-counter")).toHaveText("2 / 3");
+      await expect(show.getByRole("img", { name: "Middle" })).toBeVisible();
+
+      await page.keyboard.press("Escape");
+      await expect(show).toHaveCount(0);
+      // The link's parameters are gone, so a reload does not present again.
+      await expect
+        .poll(() => new URL(page.url()).searchParams.has("present"))
+        .toBe(false);
+      expect(new URL(page.url()).searchParams.has("slide")).toBe(false);
+      expect(new URL(page.url()).pathname).toBe(`/editor/${drawing.id}`);
+
+      await page.reload();
+      await openSlides(page);
+      await expect(show).toHaveCount(0);
+
+      // The panel hands out the same kind of link.
+      await page
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page
+        .getByRole("dialog", { name: "Slides" })
+        .getByRole("button", { name: "Copy presentation link" })
+        .click();
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toMatch(new RegExp(`/editor/${drawing.id}\\?present=1$`));
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("the laser pointer is toggled with L and keeps clicks from advancing", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `DeckLaser_${Date.now()}`,
+      elements: deck(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}?present=1`);
+      const show = page.getByRole("dialog", { name: "Presentation" });
+      const counter = show.getByTestId("slide-counter");
+      await expect(counter).toHaveText("1 / 3");
+      const laser = show.getByRole("button", { name: "Laser pointer" });
+      const stage = show.getByTestId("presentation-stage");
+      await expect(laser).toHaveAttribute("aria-pressed", "false");
+      await expect(show.getByTestId("laser-layer")).toHaveCount(0);
+
+      await page.keyboard.press("l");
+      await expect(laser).toHaveAttribute("aria-pressed", "true");
+      await expect(show.getByTestId("laser-layer")).toBeAttached();
+      await stage.hover({ position: { x: 200, y: 150 } });
+      await stage.click({ position: { x: 220, y: 160 } });
+      await stage.click({ position: { x: 240, y: 170 } });
+      await expect(counter).toHaveText("1 / 3");
+      // The keys still change slide.
+      await page.keyboard.press("ArrowRight");
+      await expect(counter).toHaveText("2 / 3");
+
+      // The button turns it off; a click is "next" again.
+      await laser.click();
+      await expect(laser).toHaveAttribute("aria-pressed", "false");
+      await expect(show.getByTestId("laser-layer")).toHaveCount(0);
+      await stage.click({ position: { x: 220, y: 160 } });
+      await expect(counter).toHaveText("3 / 3");
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("frames that share an order number are renumbered when the panel opens", async ({
+    page,
+    request,
+  }) => {
+    // What pasting a slide leaves: "Middle" carries the number "Intro" has.
+    const elements = deck().map((element) =>
+      element.id === "intro" || element.id === "middle"
+        ? { ...element, customData: { slideOrder: 0 } }
+        : element,
+    );
+    const drawing = await createDrawing(request, {
+      name: `DeckDuplicates_${Date.now()}`,
+      elements,
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      await openSlides(page);
+      // The first holder keeps its place; the other one goes last.
+      await expect
+        .poll(() => slideTitles(page))
+        .toEqual(["Intro", "Slide 2", "Middle"]);
+
+      await expect
+        .poll(
+          async () => {
+            const saved = await getDrawing(request, drawing.id);
+            const order = (id: string) =>
+              (
+                saved.elements as {
+                  id: string;
+                  customData?: { slideOrder?: number };
+                }[]
+              ).find((element) => element.id === id)?.customData?.slideOrder;
+            return [order("intro"), order("unnamed"), order("middle")];
+          },
+          { timeout: 20000 },
+        )
+        .toEqual([0, 1, 2]);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
 });

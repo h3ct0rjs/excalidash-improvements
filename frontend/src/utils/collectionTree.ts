@@ -92,3 +92,36 @@ export const collectionAncestorIds = (
   }
   return ancestors;
 };
+
+/**
+ * Fork: ids of every collection nested in `id`, nearest level first. `id`
+ * itself is never included, and a loop in the data cannot make this run
+ * forever or list a collection twice.
+ */
+export const descendantCollectionIds = (
+  collections: readonly Collection[],
+  id: string,
+): string[] => {
+  const childrenOf = new Map<string, string[]>();
+  for (const collection of collections) {
+    if (!collection.parentId) continue;
+    const siblings = childrenOf.get(collection.parentId) ?? [];
+    siblings.push(collection.id);
+    childrenOf.set(collection.parentId, siblings);
+  }
+  const seen = new Set<string>([id]);
+  const descendants: string[] = [];
+  for (let level = [id]; level.length > 0;) {
+    const next: string[] = [];
+    for (const parentId of level) {
+      for (const childId of childrenOf.get(parentId) ?? []) {
+        if (seen.has(childId)) continue;
+        seen.add(childId);
+        descendants.push(childId);
+        next.push(childId);
+      }
+    }
+    level = next;
+  }
+  return descendants;
+};

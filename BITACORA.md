@@ -4,6 +4,23 @@ Registro de lo que se va añadiendo a este fork, versión por versión, con la m
 
 Cada versión se publica como `ghcr.io/h3ct0rjs/excalidash-frontend` y `excalidash-backend` con la misma etiqueta.
 
+## 0.7.0-animate.14 — 2026-12-10
+
+**Lote de mejoras del backlog** (ROADMAP 3, 4, 5, 6, 7 y 9)
+
+- **Exportación por lotes** (5): en el panel, con varios dibujos seleccionados, el botón de descarga ofrece `.excalidraw`, PNG o SVG y baja un solo zip. Sin selección y dentro de una colección, exporta la colección entera. Máximo 200 dibujos; los que fallen quedan listados en `failed.txt`.
+- **Subcolecciones** (7): botón "Include subcollections" en el panel para ver también los dibujos de las subcolecciones. Se recuerda por navegador.
+- **Presentaciones** (3):
+  - Enlace directo: `?present=1` abre presentando; `&slide=N` elige la diapositiva y `&auto=SEGUNDOS` avanza sola. El panel Slides tiene un botón para copiar el enlace.
+  - Puntero láser con la tecla L o el botón de la barra.
+  - Fundido suave entre diapositivas.
+  - Los marcos pegados o de plantilla que repiten número de orden pasan al final.
+  - Las vistas previas del panel se dibujan solo al entrar en pantalla.
+- **Favoritos** (6): estrella en la cabecera del editor.
+- **Plantillas** (4): la paleta de comandos ofrece "New from template: …".
+- **GIF** (9): casilla "Transparent background" al exportar una animación como GIF.
+- Solo frontend, sin cambios de base de datos.
+
 ## 0.7.0-animate.13 — 2026-12-08
 
 **ExcaliMagic** (ROADMAP 12)

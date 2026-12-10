@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   applyPresentationAction,
+  duplicateSlideOrderChanges,
   getSlides,
   moveItem,
+  parsePresentationLink,
   presentationKeyAction,
+  presentationLink,
   slideElements,
   slideOrderChanges,
   slidesSignature,
+  withoutPresentationParams,
 } from "../src/pages/editor/presentation/slides";
 import type { SlideElement } from "../src/pages/editor/presentation/slides";
 
@@ -189,5 +193,163 @@ describe("presenting", () => {
     expect(applyPresentationAction("last", 0, 3)).toBe(2);
     expect(applyPresentationAction("first", 2, 3)).toBe(0);
     expect(applyPresentationAction("next", 0, 0)).toBe(0);
+  });
+});
+
+describe("duplicateSlideOrderChanges", () => {
+  const ordered = (id: string, x: number, y: number, slideOrder: number) =>
+    frame(id, x, y, { customData: { slideOrder } });
+  const apply = (scene: SlideElement[]) => {
+    const changes = duplicateSlideOrderChanges(scene);
+    return scene.map((element) =>
+      changes.has(element.id)
+        ? {
+            ...element,
+            customData: {
+              ...element.customData,
+              slideOrder: changes.get(element.id),
+            },
+          }
+        : element,
+    );
+  };
+
+  it("leaves a deck alone when no order is used twice", () => {
+    expect(
+      duplicateSlideOrderChanges([
+        ordered("a", 0, 0, 0),
+        // Gaps are fine: only the relative order matters.
+        ordered("b", 900, 0, 5),
+        frame("c", 0, 600),
+        shape("r", "a"),
+      ]).size,
+    ).toBe(0);
+    expect(duplicateSlideOrderChanges([]).size).toBe(0);
+  });
+
+  it("moves the later holder of a number to the end", () => {
+    const scene = [
+      ordered("a", 0, 0, 0),
+      ordered("b", 900, 0, 1),
+      ordered("c", 1800, 0, 2),
+      // A pasted copy of "a": lower on the canvas, same number.
+      ordered("pasted", 0, 600, 0),
+    ];
+    expect([...duplicateSlideOrderChanges(scene)]).toEqual([["pasted", 3]]);
+    expect(ids(apply(scene))).toEqual(["a", "b", "c", "pasted"]);
+  });
+
+  it("keeps the first holder by position, then by id", () => {
+    const scene = [
+      ordered("z", 0, 600, 0),
+      ordered("y", 900, 0, 0),
+      ordered("x", 0, 0, 0),
+      ordered("w", 0, 0, 0),
+      ordered("last", 0, 0, 1),
+    ];
+    const next = apply(scene);
+    // "w" and "x" share a place and "w" has the lower id; the others follow
+    // in reading order, after every slide that kept its number.
+    expect(ids(next)).toEqual(["w", "last", "x", "y", "z"]);
+    expect(
+      getSlides(next).map((slide) => slide.frame.customData?.slideOrder),
+    ).toEqual([0, 1, 2, 3, 4]);
+    expect(duplicateSlideOrderChanges(next).size).toBe(0);
+  });
+
+  it("puts duplicates after frames that have no order yet", () => {
+    const scene = [
+      ordered("a", 0, 0, 0),
+      ordered("copy", 0, 600, 0),
+      frame("new", 900, 0),
+    ];
+    expect(ids(apply(scene))).toEqual(["a", "new", "copy"]);
+  });
+
+  it("ignores deleted frames", () => {
+    expect(
+      duplicateSlideOrderChanges([
+        ordered("a", 0, 0, 0),
+        { ...ordered("gone", 0, 600, 0), isDeleted: true },
+      ]).size,
+    ).toBe(0);
+  });
+});
+
+describe("presentation links", () => {
+  it("is null unless the link asks for present mode", () => {
+    expect(parsePresentationLink("")).toBeNull();
+    expect(parsePresentationLink("?slide=2&auto=5")).toBeNull();
+    expect(parsePresentationLink("?present=0")).toBeNull();
+    expect(parsePresentationLink("?present=yes")).toBeNull();
+  });
+
+  it("reads the slide, counted from 1, and the seconds per slide", () => {
+    expect(parsePresentationLink("?present=1")).toEqual({
+      startIndex: 0,
+      autoAdvance: null,
+    });
+    expect(parsePresentationLink("?present=1&slide=3&auto=10")).toEqual({
+      startIndex: 2,
+      autoAdvance: 10,
+    });
+    expect(parsePresentationLink("present=1&slide=1")?.startIndex).toBe(0);
+  });
+
+  it("ignores values it cannot use", () => {
+    for (const slide of ["0", "-2", "2.5", "two", "", "1e3"])
+      expect(
+        parsePresentationLink(`?present=1&slide=${slide}`)?.startIndex,
+      ).toBe(0);
+    for (const auto of ["1", "121", "0", "-5", "2.5", "fast", ""])
+      expect(
+        parsePresentationLink(`?present=1&auto=${auto}`)?.autoAdvance,
+      ).toBeNull();
+    expect(parsePresentationLink("?present=1&auto=2")?.autoAdvance).toBe(2);
+    expect(parsePresentationLink("?present=1&auto=120")?.autoAdvance).toBe(120);
+  });
+
+  it("builds the link from the page's URL", () => {
+    expect(presentationLink("https://draw.test/editor/abc")).toBe(
+      "https://draw.test/editor/abc?present=1",
+    );
+    // Other parameters and the hash stay; an old slide or pace does not.
+    expect(
+      presentationLink(
+        "https://draw.test/shared/abc?token=t&present=1&slide=4&auto=9#k",
+      ),
+    ).toBe("https://draw.test/shared/abc?token=t&present=1#k");
+  });
+
+  it("takes its own parameters off a URL and nothing else", () => {
+    expect(
+      withoutPresentationParams(
+        "https://draw.test/editor/abc?present=1&slide=2&auto=5",
+      ),
+    ).toBe("https://draw.test/editor/abc");
+    expect(
+      withoutPresentationParams(
+        "https://draw.test/shared/abc?token=t&present=1#k",
+      ),
+    ).toBe("https://draw.test/shared/abc?token=t#k");
+    expect(withoutPresentationParams("https://draw.test/editor/abc?a=1")).toBe(
+      "https://draw.test/editor/abc?a=1",
+    );
+  });
+
+  it("round-trips through the parser", () => {
+    const link = presentationLink("https://draw.test/editor/abc?slide=7");
+    expect(parsePresentationLink(new URL(link).search)).toEqual({
+      startIndex: 0,
+      autoAdvance: null,
+    });
+  });
+});
+
+describe("laser pointer", () => {
+  it("is toggled with L, also from a focused button", () => {
+    expect(presentationKeyAction("l")).toBe("laser");
+    expect(presentationKeyAction("L")).toBe("laser");
+    expect(presentationKeyAction("l", true)).toBe("laser");
   });
 });

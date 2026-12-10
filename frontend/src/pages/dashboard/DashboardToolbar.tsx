@@ -1,11 +1,16 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   CheckSquare,
   Copy,
+  Download,
+  FileImage,
+  FileJson,
+  FileType,
   Folder,
   FolderInput,
+  FolderTree,
   Inbox,
   Search,
   Square,
@@ -18,6 +23,23 @@ import type { DrawingSortField, SortDirection } from "../../api";
 import type { Collection } from "../../types";
 import { PlayfulSelect } from "../../components/PlayfulSelect";
 import { NewDrawingControl } from "./NewDrawingControl";
+import type { BatchExportFormat } from "../../utils/batchExport";
+import type { BatchExportProgress } from "./useBatchExport";
+
+// Fork: batch export. The formats offered by the Export menu.
+const exportFormats: {
+  format: BatchExportFormat;
+  label: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    format: "excalidraw",
+    label: ".excalidraw files",
+    icon: <FileJson size={14} />,
+  },
+  { format: "png", label: "PNG images", icon: <FileImage size={14} /> },
+  { format: "svg", label: "SVG images", icon: <FileType size={14} /> },
+];
 
 type SortOption = {
   field: DrawingSortField;
@@ -56,6 +78,16 @@ type DashboardToolbarProps = {
   templatesCollectionId?: string;
   onCreateFromTemplate?: (template: { id: string; name: string }) => void;
   onViewerActionError: (message: string) => void;
+  /** Fork: what the Export button would export; null disables it. */
+  exportScope?: "selection" | "collection" | null;
+  /** Fork: set while an export runs. */
+  exportProgress?: BatchExportProgress | null;
+  onExport?: (format: BatchExportFormat) => void;
+  onCancelExport?: () => void;
+  /** Fork: how many subcollections the open collection has. */
+  subcollectionCount?: number;
+  includeSubcollections?: boolean;
+  onIncludeSubcollectionsChange?: (value: boolean) => void;
 };
 
 export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
@@ -86,7 +118,18 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
   templatesCollectionId,
   onCreateFromTemplate,
   onViewerActionError,
+  exportScope = null,
+  exportProgress = null,
+  onExport,
+  onCancelExport,
+  subcollectionCount = 0,
+  includeSubcollections = false,
+  onIncludeSubcollectionsChange,
 }) => {
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const isExporting = exportProgress !== null;
+  const exportLabel =
+    exportScope === "collection" ? "Export collection" : "Export selected";
   const canModifySelection =
     !isSharedView &&
     (!isSharedCollection || currentCollection?.sharedRole === "edit");
@@ -161,6 +204,30 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
             )}
           </button>
         </div>
+        {subcollectionCount > 0 && onIncludeSubcollectionsChange && (
+          // Fork: also list the drawings of the subcollections.
+          <button
+            type="button"
+            onClick={() =>
+              onIncludeSubcollectionsChange(!includeSubcollections)
+            }
+            aria-pressed={includeSubcollections}
+            aria-label="Include subcollections"
+            title={
+              includeSubcollections
+                ? "Showing the drawings of this collection and its subcollections"
+                : "Also show the drawings of the subcollections"
+            }
+            className={clsx(
+              "ui-button-secondary h-[42px] whitespace-nowrap px-3",
+              includeSubcollections &&
+                "bg-indigo-50 text-indigo-700 dark:bg-neutral-700 dark:text-indigo-300",
+            )}
+          >
+            <FolderTree size={17} strokeWidth={2.5} />
+            <span className="hidden md:inline">Include subcollections</span>
+          </button>
+        )}
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 sm:flex-nowrap 2xl:w-auto 2xl:justify-end">
         <div className="flex items-center gap-2 sm:mr-1">
@@ -244,6 +311,76 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
                           <span className="truncate">{collection.name}</span>
                         </button>
                       ))}
+                  </div>
+                </>
+              )}
+            </div>
+            {/* Fork: batch export. One zip with a file per drawing. */}
+            <div className="relative">
+              {isExporting ? (
+                <button
+                  type="button"
+                  onClick={onCancelExport}
+                  className="ui-button-group-item w-auto gap-1.5 whitespace-nowrap px-2 text-xs font-bold tabular-nums text-indigo-600 dark:text-indigo-300"
+                  title="Cancel export"
+                  aria-label="Cancel export"
+                  data-testid="batch-export-progress"
+                >
+                  <span aria-live="polite">
+                    {exportProgress.total > 0
+                      ? `Exporting ${Math.min(exportProgress.done + 1, exportProgress.total)}/${exportProgress.total}…`
+                      : "Exporting…"}
+                  </span>
+                  <X size={14} strokeWidth={3} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowExportMenu(!showExportMenu)}
+                  disabled={!exportScope || !onExport}
+                  className={clsx(
+                    "ui-button-group-item",
+                    showExportMenu &&
+                      "bg-indigo-50 text-indigo-600 dark:bg-neutral-700 dark:text-indigo-300",
+                  )}
+                  title={exportLabel}
+                  aria-label={exportLabel}
+                  aria-haspopup="menu"
+                  aria-expanded={showExportMenu}
+                >
+                  <Download size={18} />
+                </button>
+              )}
+              {showExportMenu && !isExporting && exportScope && (
+                <>
+                  <div
+                    className="fixed inset-0 z-10"
+                    onClick={() => setShowExportMenu(false)}
+                  />
+                  <div
+                    role="menu"
+                    aria-label={exportLabel}
+                    className="ui-menu absolute left-0 top-full z-50 mt-2 w-56 animate-in fade-in zoom-in-95 duration-100 sm:left-auto sm:right-0"
+                  >
+                    <div className="px-2.5 py-1.5 text-xs font-semibold text-slate-400 dark:text-neutral-500">
+                      {exportScope === "selection"
+                        ? `Export ${selectedCount} ${selectedCount === 1 ? "drawing" : "drawings"} as a zip of…`
+                        : `Export "${currentCollection?.name ?? "collection"}" as a zip of…`}
+                    </div>
+                    {exportFormats.map(({ format, label, icon }) => (
+                      <button
+                        key={format}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowExportMenu(false);
+                          onExport?.(format);
+                        }}
+                        className="ui-menu-item"
+                      >
+                        {icon} {label}
+                      </button>
+                    ))}
                   </div>
                 </>
               )}

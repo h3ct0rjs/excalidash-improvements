@@ -67,8 +67,11 @@ const animatedScene = () => [
   }),
 ];
 
-/** Splits a GIF into the colour table and pixel data of each of its frames. */
-const readGifFrames = (bytes: Buffer) => {
+/**
+ * Splits a GIF into the colour table and pixel data of each of its frames,
+ * and reads the Graphic Control Extension that precedes each of them.
+ */
+const parseGif = (bytes: Buffer) => {
   expect(bytes.subarray(0, 6).toString("latin1")).toBe("GIF89a");
   const tableSize = (flags: number) =>
     flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0;
@@ -82,8 +85,22 @@ const readGifFrames = (bytes: Buffer) => {
     return bytes.subarray(start, offset).toString("base64");
   };
   const frames: string[] = [];
+  const controls: {
+    transparent: boolean;
+    disposal: number;
+    transparentIndex: number;
+  }[] = [];
   while (offset < bytes.length && bytes[offset] !== 0x3b) {
     if (bytes[offset] === 0x21) {
+      if (bytes[offset + 1] === 0xf9) {
+        // block size, packed fields, delay (2 bytes), transparent index
+        const packed = bytes[offset + 3];
+        controls.push({
+          transparent: (packed & 1) === 1,
+          disposal: (packed >> 2) & 7,
+          transparentIndex: bytes[offset + 6],
+        });
+      }
       offset += 2;
       skipSubBlocks();
     } else if (bytes[offset] === 0x2c) {
@@ -96,8 +113,10 @@ const readGifFrames = (bytes: Buffer) => {
       throw new Error(`Unexpected GIF block at ${offset}`);
     }
   }
-  return frames;
+  return { frames, controls };
 };
+
+const readGifFrames = (bytes: Buffer) => parseGif(bytes).frames;
 
 test.describe("Animation export", () => {
   test("exports an animated drawing as a GIF whose frames differ", async ({
@@ -128,9 +147,68 @@ test.describe("Animation export", () => {
       const download = await downloadPromise;
       expect(download.suggestedFilename()).toMatch(/^AnimExport_\d+\.gif$/);
 
-      const frames = readGifFrames(await readFile((await download.path())!));
+      const { frames, controls } = parseGif(
+        await readFile((await download.path())!),
+      );
       expect(frames).toHaveLength(10);
       expect(new Set(frames).size).toBeGreaterThan(5);
+      // the background is painted unless it is asked to be left out
+      expect(controls).toHaveLength(10);
+      expect(controls.some((control) => control.transparent)).toBe(false);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("exports a GIF with a transparent background", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `AnimClear_${Date.now()}`,
+      elements: animatedScene(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      await page.getByRole("button", { name: "Export animation" }).click();
+      const dialog = page.getByRole("dialog", { name: "Export animation" });
+      const preview = dialog.getByTestId("animation-export-preview");
+      await expect(preview.locator("svg")).toBeVisible();
+      await expect(preview.locator("svg > rect")).toHaveCount(1);
+
+      // only a GIF can leave the background out
+      const transparent = dialog.getByLabel("Transparent background");
+      await dialog.getByLabel("Format").selectOption("video");
+      await expect(transparent).toHaveCount(0);
+      await dialog.getByLabel("Format").selectOption("gif");
+      await transparent.check();
+      // the preview is drawn again, without the background rectangle
+      await expect(preview.locator("svg > rect")).toHaveCount(0);
+      await expect(preview.locator("animate").first()).toBeAttached();
+      await expect(dialog.getByLabel("Length (seconds)")).toHaveValue("1");
+      await dialog.getByLabel("Size").selectOption("1");
+      await dialog.getByLabel("Frames per second").selectOption("10");
+
+      const downloadPromise = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Export GIF" }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(/^AnimClear_\d+\.gif$/);
+
+      const { frames, controls } = parseGif(
+        await readFile((await download.path())!),
+      );
+      expect(frames).toHaveLength(10);
+      expect(new Set(frames).size).toBeGreaterThan(5);
+      // every frame has a transparent colour and replaces the one before it
+      // (disposal method 2), so the moving parts leave no trail
+      expect(controls).toHaveLength(10);
+      for (const control of controls) {
+        expect(control).toEqual({
+          transparent: true,
+          disposal: 2,
+          transparentIndex: 0,
+        });
+      }
     } finally {
       await deleteDrawing(request, drawing.id);
     }

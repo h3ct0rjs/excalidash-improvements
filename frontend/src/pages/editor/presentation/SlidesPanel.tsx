@@ -1,9 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, Play, Presentation, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Link2,
+  Play,
+  Presentation,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 import clsx from "clsx";
 import { SlideSvg } from "./SlideSvg";
-import { moveItem } from "./slides";
+import { moveItem, presentationLink } from "./slides";
 import type { PresentationScene } from "./renderSlide";
 import type { Slide } from "./slides";
 
@@ -23,6 +31,55 @@ type SlidesPanelProps = {
 };
 
 const PANEL_WIDTH = 320;
+
+const THUMBNAIL_BOX =
+  "pointer-events-none aspect-video w-full overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-neutral-700 dark:bg-neutral-900";
+
+/**
+ * Fork: a slide's preview, drawn only once its row has been on screen (or
+ * close to it) in the list, so a long deck does not draw every slide when the
+ * panel opens. Until then it is an empty box of the same shape.
+ */
+const SlideThumbnail: React.FC<
+  Omit<React.ComponentProps<typeof SlideSvg>, "animated" | "className">
+> = (props) => {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (seen || !box) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+      },
+      { root: box.closest("[data-slides-list]"), rootMargin: "200px" },
+    );
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [seen]);
+
+  return seen ? (
+    <SlideSvg {...props} animated={false} className={THUMBNAIL_BOX} />
+  ) : (
+    <div
+      ref={boxRef}
+      className={THUMBNAIL_BOX}
+      data-testid="slide-thumbnail-pending"
+    />
+  );
+};
+
+const copyPresentationLink = async () => {
+  try {
+    await navigator.clipboard.writeText(presentationLink(window.location.href));
+    toast.success("Presentation link copied");
+  } catch {
+    toast.error("Could not copy the link");
+  }
+};
 
 /** The slides of the drawing: jump to one, reorder them, start presenting. */
 export const SlidesPanel: React.FC<SlidesPanelProps> = ({
@@ -121,6 +178,16 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
           <button
             type="button"
             className="ui-icon-button h-8 w-8"
+            disabled={slides.length === 0}
+            onClick={() => void copyPresentationLink()}
+            aria-label="Copy presentation link"
+            title="Copy a link that opens this drawing in present mode"
+          >
+            <Link2 size={16} />
+          </button>
+          <button
+            type="button"
+            className="ui-icon-button h-8 w-8"
             onClick={onClose}
             aria-label="Close slides"
           >
@@ -134,7 +201,10 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
             draw one around each part you want to show.
           </p>
         ) : (
-          <ol className="flex flex-col gap-2 overflow-y-auto p-3">
+          <ol
+            data-slides-list=""
+            className="flex flex-col gap-2 overflow-y-auto p-3"
+          >
             {slides.map((slide, index) => (
               <li
                 key={slide.id}
@@ -173,14 +243,12 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
                   onClick={() => onGoTo(slide.id)}
                   title="Show this slide on the canvas"
                 >
-                  <SlideSvg
+                  <SlideThumbnail
                     getScene={getScene}
                     frameId={slide.id}
                     revision={revisions[slide.id] ?? ""}
                     dark={dark}
-                    animated={false}
                     label={`Preview of ${slide.title}`}
-                    className="pointer-events-none aspect-video w-full overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-neutral-700 dark:bg-neutral-900"
                   />
                   <span className="flex items-baseline gap-2 text-sm">
                     <span className="font-mono text-xs text-slate-500 dark:text-neutral-400">

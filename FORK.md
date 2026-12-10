@@ -50,6 +50,20 @@ A schedule saved from the page may fire at most once every five minutes. Only fi
 
 Frontend only, in `frontend/src/pages/editor/presentation/`. Every frame is a slide. `slides.ts` holds the rules (order, titles, keys); the order lives in each frame's `customData.slideOrder`, written through `updateScene`, so it is saved, synced to collaborators and backed up like any other change. `SlidesPanel.tsx` is the panel behind the header's **Slides** button and `PresentationOverlay.tsx` is present mode. A slide is drawn with `exportToSvg` and `exportingFrame`, which is also what makes the Animate panel's animations play: they are SMIL in that SVG, and each slide gets a new node, so they start from the beginning. The deck is a copy of the drawing taken when the presentation starts.
 
+A link with `?present=1` opens straight into present mode; `&slide=N` picks the slide and `&auto=SECONDS` (2 to 120) advances on its own. The panel has a button that copies that link. While presenting, L or the toolbar button turns on a laser pointer, and slides cross-fade. Frames that share an order number (pasted, or from a template) are renumbered so the later ones go last. `pages/editor/presentation/LaserLayer.tsx`, `motion.ts`.
+
+### Batch export and subcollections on the dashboard
+
+With drawings selected, the download button in the selection toolbar exports them as `.excalidraw`, PNG or SVG files in one zip (`excalidash-export-YYYY-MM-DD.zip`); with nothing selected and a collection open it exports the collection. At most 200 drawings; failures are listed in `failed.txt`. `utils/batchExport.ts`, `pages/dashboard/useBatchExport.ts`.
+
+"Include subcollections" shows the drawings of the open collection and of everything under it. The choice is kept in the browser. In that mode the dashboard loads each collection whole and sorts in the browser, so there is no paging. `pages/dashboard/useIncludeSubcollections.ts`.
+
+### Smaller additions
+
+- A star in the editor header marks the drawing as a favorite.
+- The command palette offers "New from template: <name>" (`utils/templates.ts` `createDrawingFromTemplate`).
+- The animation export has a "Transparent background" option for GIF (`animation-export/gifTransparency.ts`): one-bit transparency, each frame replaces the previous one.
+
 ### Wizard mark and error pages
 
 `frontend/src/components/pixel/` is a port of the pixel-art module of the owner's re:Invent sessions site: sprites written as rows of characters and turned into SVG paths (`pixel.ts`), the 404 and wizard scenes, the 12x12 wizard mark and the CSS that animates them (`pixel.css`; motion only on wide screens with a mouse and no reduced-motion request). `Logo.tsx` and the three favicons in `frontend/public/` are that mark; the favicons are generated, and `UPDATE_FAVICON=1 npx vitest run tests/pixel.test.tsx` rewrites them. `pages/errors/` has the 404 page (the router's catch-all, which used to redirect to the dashboard) and the generic error page, used by the error boundary around the app, by `AuthStatusErrorPanel` when the server cannot be reached, and by the `/error` route.

@@ -120,11 +120,14 @@ export const prepareAnimation = (source: SVGSVGElement): PreparedAnimation => {
   };
 };
 
-/** Draws the SVG as it currently is onto the canvas, scaled to fill it. */
+/**
+ * Draws the SVG as it currently is onto the canvas, scaled to fill it.
+ * Fork: a null background leaves the canvas transparent around the drawing.
+ */
 export const drawSvg = async (
   svg: SVGSVGElement,
   context: CanvasRenderingContext2D,
-  background: string,
+  background: string | null,
 ) => {
   const { width, height } = context.canvas;
   const url = URL.createObjectURL(
@@ -140,8 +143,12 @@ export const drawSvg = async (
       image.onerror = () => reject(new Error("Could not render a frame"));
       image.src = url;
     });
-    context.fillStyle = background;
-    context.fillRect(0, 0, width, height);
+    if (background === null) {
+      context.clearRect(0, 0, width, height);
+    } else {
+      context.fillStyle = background;
+      context.fillRect(0, 0, width, height);
+    }
     context.drawImage(image, 0, 0, width, height);
   } finally {
     URL.revokeObjectURL(url);

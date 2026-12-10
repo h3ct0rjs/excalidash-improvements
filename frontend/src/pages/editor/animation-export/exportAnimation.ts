@@ -1,6 +1,7 @@
 import { GIFEncoder, applyPalette, quantize } from "gifenc";
 
 import { drawSvg, prepareAnimation } from "./frames";
+import { writeTransparentFrame } from "./gifTransparency";
 
 export type AnimationExportFormat = "gif" | "video";
 
@@ -11,6 +12,8 @@ export type AnimationExportOptions = {
   fps: number;
   durationMs: number;
   background: string;
+  /** Fork: GIF only. Leaves out the background; the SVG must not paint one. */
+  transparent?: boolean;
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
 };
@@ -66,6 +69,7 @@ export const exportAnimation = async (
   options: AnimationExportOptions,
 ): Promise<AnimationExportResult> => {
   const { format, fps, durationMs, background, onProgress, signal } = options;
+  const transparent = format === "gif" && options.transparent === true;
   const prepared = prepareAnimation(source);
   try {
     const size = getOutputSize(
@@ -88,7 +92,7 @@ export const exportAnimation = async (
         throw aborted();
       }
       prepared.applyFrame(index * frameMs);
-      await drawSvg(prepared.svg, context, background);
+      await drawSvg(prepared.svg, context, transparent ? null : background);
     };
 
     if (format === "gif") {
@@ -96,14 +100,17 @@ export const exportAnimation = async (
       for (let index = 0; index < frameCount; index++) {
         await renderFrame(index);
         const { data } = context.getImageData(0, 0, size.width, size.height);
-        const palette = quantize(data, 256);
-        gif.writeFrame(
-          applyPalette(data, palette),
-          size.width,
-          size.height,
-          // GIF delays are whole hundredths of a second
-          { palette, delay: Math.max(20, Math.round(frameMs / 10) * 10) },
-        );
+        // GIF delays are whole hundredths of a second
+        const delay = Math.max(20, Math.round(frameMs / 10) * 10);
+        if (transparent) {
+          writeTransparentFrame(gif, data, size.width, size.height, delay);
+        } else {
+          const palette = quantize(data, 256);
+          gif.writeFrame(applyPalette(data, palette), size.width, size.height, {
+            palette,
+            delay,
+          });
+        }
         onProgress?.((index + 1) / frameCount);
         await nextTask();
       }

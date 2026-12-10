@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pointer, X } from "lucide-react";
+import clsx from "clsx";
+import { LaserLayer } from "./LaserLayer";
+import { prefersReducedMotion } from "./motion";
 import { SlideSvg } from "./SlideSvg";
 import { applyPresentationAction, presentationKeyAction } from "./slides";
 import type { PresentationScene } from "./renderSlide";
@@ -11,10 +14,52 @@ type PresentationOverlayProps = {
   scene: PresentationScene;
   slides: Slide[];
   startIndex: number;
+  /** Seconds each slide stays before the next; stops at the last slide. */
+  autoAdvance?: number | null;
   dark: boolean;
   onExit: () => void;
   /** Gets the focus back when the presentation ends. */
   returnFocusRef?: React.RefObject<HTMLElement>;
+};
+
+const FADE_MS = 200;
+
+/** One showing of a slide: a new one each time, so it is drawn anew. */
+type Showing = { index: number; serial: number };
+type View = Showing & { leaving: Showing | null };
+
+/**
+ * Fork: one layer of the cross-fade between slides. It fades in when it is
+ * put on screen and out once it is the slide being left. The animation only
+ * touches the opacity, so nothing waits for it.
+ */
+const SlideLayer: React.FC<{
+  leaving: boolean;
+  fade: boolean;
+  children: React.ReactNode;
+}> = ({ leaving, fade, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!fade || !node?.animate) return;
+    const animation = node.animate(
+      leaving
+        ? [{ opacity: 1 }, { opacity: 0 }]
+        : [{ opacity: 0 }, { opacity: 1 }],
+      { duration: FADE_MS, easing: "ease-in-out", fill: "forwards" },
+    );
+    return () => animation.cancel();
+  }, [fade, leaving]);
+  return (
+    <div
+      ref={ref}
+      className="absolute inset-0"
+      aria-hidden={leaving || undefined}
+      data-slide-layer={leaving ? "leaving" : "current"}
+    >
+      {children}
+    </div>
+  );
 };
 
 /**
@@ -25,14 +70,20 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
   scene,
   slides,
   startIndex,
+  autoAdvance = null,
   dark,
   onExit,
   returnFocusRef,
 }) => {
-  const [index, setIndex] = useState(() =>
-    Math.min(Math.max(0, startIndex), slides.length - 1),
-  );
+  const [view, setView] = useState<View>(() => ({
+    index: Math.min(Math.max(0, startIndex), slides.length - 1),
+    serial: 0,
+    leaving: null,
+  }));
+  const index = view.index;
+  const [laser, setLaser] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const getScene = useCallback(() => scene, [scene]);
 
   const run = useCallback(
@@ -41,12 +92,53 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
         onExit();
         return;
       }
-      setIndex((current) =>
-        applyPresentationAction(action, current, slides.length),
-      );
+      if (action === "laser") {
+        setLaser((on) => !on);
+        return;
+      }
+      // Under reduced motion the slide is simply replaced.
+      const fade = !prefersReducedMotion();
+      setView((current) => {
+        const next = applyPresentationAction(
+          action,
+          current.index,
+          slides.length,
+        );
+        if (next === current.index) return current;
+        return {
+          index: next,
+          serial: current.serial + 1,
+          leaving: fade
+            ? { index: current.index, serial: current.serial }
+            : null,
+        };
+      });
     },
     [onExit, slides.length],
   );
+
+  // The slide being left is dropped when the fade is over. Moving on before
+  // that replaces it at once, so quick key presses are never held back.
+  useEffect(() => {
+    if (!view.leaving) return;
+    const serial = view.serial;
+    const timer = setTimeout(
+      () =>
+        setView((current) =>
+          current.serial === serial ? { ...current, leaving: null } : current,
+        ),
+      FADE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [view.leaving, view.serial]);
+
+  // Fork: `&auto=SECONDS` in a presentation link. Every slide gets its full
+  // time, also after moving by hand, and the last one stays.
+  useEffect(() => {
+    if (!autoAdvance || index >= slides.length - 1) return;
+    const timer = setTimeout(() => run("next"), autoAdvance * 1000);
+    return () => clearTimeout(timer);
+  }, [autoAdvance, index, run, slides.length]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -125,19 +217,36 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       className="group fixed inset-0 z-[300] flex items-center justify-center bg-black outline-none"
     >
       <div
-        className="flex h-full w-full items-center justify-center"
-        onClick={() => run("next")}
+        ref={stageRef}
+        data-testid="presentation-stage"
+        className={clsx("relative h-full w-full", laser && "cursor-none")}
+        // With the laser on, a click points at something: it is not "next".
+        onClick={() => {
+          if (!laser) run("next");
+        }}
       >
-        <SlideSvg
-          key={slide.id}
-          getScene={getScene}
-          frameId={slide.id}
-          revision=""
-          dark={dark}
-          animated
-          label={slide.title}
-          className="h-full w-full"
-        />
+        {[view.leaving, view].map((showing) => {
+          const shown = showing && slides[showing.index];
+          if (!showing || !shown) return null;
+          return (
+            <SlideLayer
+              key={showing.serial}
+              leaving={showing !== view}
+              fade={view.leaving !== null}
+            >
+              <SlideSvg
+                getScene={getScene}
+                frameId={shown.id}
+                revision=""
+                dark={dark}
+                animated
+                label={shown.title}
+                className="h-full w-full"
+              />
+            </SlideLayer>
+          );
+        })}
+        {laser ? <LaserLayer targetRef={stageRef} /> : null}
       </div>
       <p className="sr-only" aria-live="polite">
         Slide {index + 1} of {slides.length}: {slide.title}
@@ -168,6 +277,16 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
           <ChevronRight size={20} />
         </button>
         <span className="mx-1 h-5 w-px bg-white/30" />
+        <button
+          type="button"
+          className={clsx(button, laser && "bg-white/25 text-red-400")}
+          onClick={() => run("laser")}
+          aria-pressed={laser}
+          aria-label="Laser pointer"
+          title="Laser pointer (L)"
+        >
+          <Pointer size={18} />
+        </button>
         <button
           type="button"
           className={button}

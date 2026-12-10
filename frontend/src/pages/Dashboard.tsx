@@ -15,6 +15,7 @@ import {
   ViewerActionToast,
 } from "./dashboard/DashboardPanels";
 import {
+  fetchCollectionWithSubcollections,
   matchesDrawingSearch,
   useDashboardData,
 } from "./dashboard/useDashboardData";
@@ -22,6 +23,9 @@ import { useDashboardCollectionActions } from "./dashboard/useDashboardCollectio
 import { useDashboardDrawingActions } from "./dashboard/useDashboardDrawingActions";
 import { useDashboardSelection } from "./dashboard/useDashboardSelection";
 import { useDashboardSort } from "./dashboard/useDashboardSort";
+import { useBatchExport } from "./dashboard/useBatchExport";
+import { useIncludeSubcollections } from "./dashboard/useIncludeSubcollections";
+import type { BatchExportFormat } from "../utils/batchExport";
 import { displayFontFamily } from "../utils/displayFont";
 import { preloadEditor } from "../editorRoute";
 import { prefetchDrawing } from "../utils/drawingPrefetch";
@@ -70,6 +74,9 @@ const DashboardView: React.FC = () => {
     handleSortDirectionToggle,
   } = useDashboardSort();
   const uploadFiles = useUploadFiles();
+  const [includeSubcollections, setIncludeSubcollections] =
+    useIncludeSubcollections();
+  const batchExport = useBatchExport();
   const resetSelection = React.useCallback(() => {
     setSelectedIds(new Set());
   }, [setSelectedIds]);
@@ -89,6 +96,8 @@ const DashboardView: React.FC = () => {
     setDrawings,
     collections,
     setCollections,
+    availableSubcollectionIds,
+    subcollectionIds,
     setTotalCount,
     isFetchingMore,
     isLoading,
@@ -103,6 +112,7 @@ const DashboardView: React.FC = () => {
     sortField: sortConfig.field,
     sortDirection: sortConfig.direction,
     pageSize: PAGE_SIZE,
+    includeSubcollections,
     onRefreshSuccess: resetSelection,
   });
   const [selectionView, setSelectionView] = useState(listKey);
@@ -193,6 +203,7 @@ const DashboardView: React.FC = () => {
     setDrawings,
     collections,
     selectedCollectionId,
+    subcollectionIds,
     selectedIds,
     setSelectedIds,
     setTotalCount,
@@ -215,6 +226,33 @@ const DashboardView: React.FC = () => {
     const collection = collections.find((c) => c.id === selectedCollectionId);
     return collection ? collection.name : "Collection";
   }, [selectedCollectionId, collections]);
+  // Fork: batch export. With a selection, those drawings; with none, the
+  // whole collection on screen (and its subcollections when they are listed).
+  const exportCollection =
+    !selection.hasSelection && !actions.isTrashView
+      ? actions.currentCollection
+      : undefined;
+  const exportScope = selection.hasSelection
+    ? ("selection" as const)
+    : exportCollection
+      ? ("collection" as const)
+      : null;
+  const handleExport = (format: BatchExportFormat) => {
+    if (selection.hasSelection) {
+      const targets = sortedDrawings.filter((drawing) =>
+        selectedIds.has(drawing.id),
+      );
+      void batchExport.startExport(format, () => targets);
+    } else if (exportCollection) {
+      const collectionId = exportCollection.id;
+      void batchExport.startExport(format, () =>
+        fetchCollectionWithSubcollections(collectionId, subcollectionIds, {
+          sortField: sortConfig.field,
+          sortDirection: sortConfig.direction,
+        }),
+      );
+    }
+  };
   const visibleCollections = React.useMemo(
     () => collections.filter((c) => c.id !== "trash"),
     [collections],
@@ -253,7 +291,9 @@ const DashboardView: React.FC = () => {
         {" "}
         {viewTitle}{" "}
       </h1>{" "}
-      <ViewerActionToast message={actions.viewerActionError} />{" "}
+      <ViewerActionToast
+        message={batchExport.message ?? actions.viewerActionError}
+      />{" "}
       <DashboardToolbar
         search={search}
         searchInputRef={searchInputRef}
@@ -285,6 +325,13 @@ const DashboardView: React.FC = () => {
         templatesCollectionId={actions.templatesCollectionId}
         onCreateFromTemplate={actions.handleCreateFromTemplate}
         onViewerActionError={actions.handleViewerActionError}
+        exportScope={exportScope}
+        exportProgress={batchExport.progress}
+        onExport={handleExport}
+        onCancelExport={batchExport.cancelExport}
+        subcollectionCount={availableSubcollectionIds.length}
+        includeSubcollections={includeSubcollections}
+        onIncludeSubcollectionsChange={setIncludeSubcollections}
       />{" "}
       <div
         className="min-h-full select-none relative"

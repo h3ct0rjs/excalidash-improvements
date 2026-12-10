@@ -4,6 +4,7 @@ import {
   FileText,
   Folder,
   LayoutGrid,
+  LayoutTemplate,
   Plus,
   Search,
   Settings as SettingsIcon,
@@ -18,6 +19,13 @@ import { useAuth } from "../../context/AuthContext";
 import { useLocale } from "../../context/useLocale";
 import { useDebounce } from "../../hooks/useDebounce";
 import { mutateDashboardDrawings } from "../../pages/dashboard/useDashboardData";
+import {
+  MAX_TEMPLATES,
+  collectionIdFromLocation,
+  createDrawingFromTemplate,
+  findTemplatesCollection,
+  templateTargetFromScreen,
+} from "../../utils/templates";
 import { onOpenCommandPalette } from "./events";
 import {
   buildPaletteSections,
@@ -45,6 +53,14 @@ export const CommandPalette: React.FC = () => {
   const { pathname } = useLocation();
   const { isAuthenticated, authEnabled, loading } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
+  // Fork: the dialog is gone by the time an entry fails, and not every page
+  // has a toaster, so the palette shows its own short-lived message.
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!error) return;
+    const timer = window.setTimeout(() => setError(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [error]);
   // Signed-out pages and public share links have nothing to search.
   const available =
     !loading &&
@@ -71,14 +87,33 @@ export const CommandPalette: React.FC = () => {
     };
   }, [available, pathname]);
 
-  if (!available || !isOpen) return null;
-  return <CommandPaletteDialog onClose={() => setIsOpen(false)} />;
+  if (!available) return null;
+  return (
+    <>
+      {error && (
+        <div
+          role="alert"
+          className="fixed bottom-6 left-1/2 z-[120] -translate-x-1/2 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700 shadow-lg dark:border-rose-500/50 dark:bg-rose-950 dark:text-rose-200"
+        >
+          {error}
+        </div>
+      )}
+      {isOpen && (
+        <CommandPaletteDialog
+          onClose={() => setIsOpen(false)}
+          onError={setError}
+        />
+      )}
+    </>
+  );
 };
 
-const CommandPaletteDialog: React.FC<{ onClose: () => void }> = ({
-  onClose,
-}) => {
+const CommandPaletteDialog: React.FC<{
+  onClose: () => void;
+  onError: (message: string) => void;
+}> = ({ onClose, onError }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useLocale();
   const { authEnabled } = useAuth();
   const [query, setQuery] = useState("");
@@ -88,6 +123,7 @@ const CommandPaletteDialog: React.FC<{ onClose: () => void }> = ({
     query: string;
     drawings: DrawingSummary[];
   } | null>(null);
+  const [templates, setTemplates] = useState<DrawingSummary[]>([]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -103,6 +139,30 @@ const CommandPaletteDialog: React.FC<{ onClose: () => void }> = ({
       cancelled = true;
     };
   }, []);
+
+  // Fork: the drawings of the Templates collection, offered as "New from
+  // template" entries. Nothing is requested when there is no such collection.
+  const templatesCollectionId = useMemo(
+    () => findTemplatesCollection(collections)?.id,
+    [collections],
+  );
+  useEffect(() => {
+    if (!templatesCollectionId) return;
+    let cancelled = false;
+    api
+      .getDrawings(undefined, templatesCollectionId, {
+        limit: MAX_TEMPLATES,
+        sortField: "name",
+        sortDirection: "asc",
+      })
+      .then(({ drawings }) => {
+        if (!cancelled) setTemplates(drawings);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [templatesCollectionId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,8 +203,17 @@ const CommandPaletteDialog: React.FC<{ onClose: () => void }> = ({
             ? [{ id: "profile" as const, label: t("sidebar.profile") }]
             : []),
         ],
+        templates: templatesCollectionId ? templates : [],
       }),
-    [query, result, collections, t, authEnabled],
+    [
+      query,
+      result,
+      collections,
+      t,
+      authEnabled,
+      templates,
+      templatesCollectionId,
+    ],
   );
   const items = useMemo(
     () => sections.flatMap((section) => section.items),
@@ -168,6 +237,29 @@ const CommandPaletteDialog: React.FC<{ onClose: () => void }> = ({
       navigate(`/editor/${item.id}`, { state: { drawingName: item.label } });
     } else if (item.kind === "collection") {
       navigate(`/collections?id=${item.id}`);
+    } else if (item.kind === "template") {
+      // Fork: same steps as the New Drawing menu on the dashboard. The copy
+      // lands in the collection the dashboard has on screen, if any.
+      if (!templatesCollectionId) return;
+      try {
+        const { id } = await mutateDashboardDrawings(
+          () =>
+            createDrawingFromTemplate(
+              api,
+              { id: item.id, name: item.name },
+              templateTargetFromScreen(
+                collectionIdFromLocation(location.pathname, location.search),
+                collections,
+                templatesCollectionId,
+              ),
+            ),
+          { changesExisting: false },
+        );
+        navigate(`/editor/${id}`);
+      } catch (error) {
+        console.error("Failed to create a drawing from a template:", error);
+        onError("Could not create a drawing from that template");
+      }
     } else if (item.id === "new-drawing") {
       try {
         const { id } = await mutateDashboardDrawings(
@@ -200,6 +292,8 @@ const CommandPaletteDialog: React.FC<{ onClose: () => void }> = ({
   const sectionTitle = (id: (typeof sections)[number]["id"]) => {
     if (id === "collections") return t("palette.collections");
     if (id === "actions") return t("palette.actions");
+    // Fork: no locale key for this one yet.
+    if (id === "templates") return "Templates";
     return query.trim() ? t("palette.drawings") : t("palette.recentDrawings");
   };
 
@@ -301,6 +395,8 @@ const CommandPaletteDialog: React.FC<{ onClose: () => void }> = ({
                         <FileText size={15} />
                       ) : item.kind === "collection" ? (
                         <Folder size={15} />
+                      ) : item.kind === "template" ? (
+                        <LayoutTemplate size={15} />
                       ) : (
                         actionIcons[item.id]
                       )}

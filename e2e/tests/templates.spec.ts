@@ -11,7 +11,7 @@ import {
 
 /**
  * Fork: drawings kept in the "Templates" collection are offered as starting
- * points next to the New Drawing button.
+ * points next to the New Drawing button, and in the command palette.
  */
 
 let drawingIds: string[] = [];
@@ -156,4 +156,98 @@ test("from inside the Templates collection the copy goes to Unorganized", async 
   const copyId = page.url().split("/editor/")[1].split(/[?#]/)[0];
   drawingIds.push(copyId);
   expect((await getDrawing(request, copyId)).collectionId).toBeNull();
+});
+
+test("the command palette makes a drawing from a template in the collection on screen", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const templates = await createCollection(request, "Templates");
+  const work = await createCollection(request, `Tpl_Palette_${stamp}`);
+  collectionIds.push(templates.id, work.id);
+  const template = await createDrawing(request, {
+    name: `Tpl_Wireframe_${stamp}`,
+    collectionId: templates.id,
+    elements: [element],
+  });
+  drawingIds.push(template.id);
+
+  await page.goto(`/collections?id=${work.id}`);
+  await page.waitForLoadState("networkidle");
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const entry = palette.getByRole("option", {
+    name: `New from template: ${template.name}`,
+    exact: true,
+  });
+  // Listed before anything is typed, and found by "template" or by name.
+  await expect(entry).toBeVisible();
+  const input = palette.getByRole("combobox");
+  await input.fill("template");
+  await expect(entry).toBeVisible();
+  await input.fill(template.name);
+  await entry.click();
+
+  await page.waitForURL(/\/editor\/(?!.*undefined)/);
+  await expect(palette).toHaveCount(0);
+  const copyId = page.url().split("/editor/")[1].split(/[?#]/)[0];
+  drawingIds.push(copyId);
+  expect(copyId).not.toBe(template.id);
+
+  const copy = await getDrawing(request, copyId);
+  expect(copy.name).toBe(template.name);
+  expect(copy.collectionId).toBe(work.id);
+  expect(copy.elements?.map((e) => e.id)).toEqual(["template-rect"]);
+  expect((await getDrawing(request, template.id)).collectionId).toBe(
+    templates.id,
+  );
+});
+
+test("from the editor the palette's template copy goes to Unorganized", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const templates = await createCollection(request, "Templates");
+  const work = await createCollection(request, `Tpl_Editor_${stamp}`);
+  collectionIds.push(templates.id, work.id);
+  const template = await createDrawing(request, {
+    name: `Tpl_FromEditor_${stamp}`,
+    collectionId: templates.id,
+    elements: [element],
+  });
+  const current = await createDrawing(request, {
+    name: `Tpl_Current_${stamp}`,
+    collectionId: work.id,
+  });
+  drawingIds.push(template.id, current.id);
+
+  await page.goto(`/editor/${current.id}`);
+  await page.locator(".excalidraw canvas").first().waitFor();
+  await page.keyboard.press("ControlOrMeta+Shift+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const input = palette.getByRole("combobox");
+  await expect(input).toBeFocused();
+  await input.pressSequentially(`FromEditor_${stamp}`);
+  await palette
+    .getByRole("option", {
+      name: `New from template: ${template.name}`,
+      exact: true,
+    })
+    .click();
+
+  await page.waitForURL(
+    (url) =>
+      url.pathname.startsWith("/editor/") &&
+      !url.pathname.includes(current.id) &&
+      !url.pathname.includes("undefined"),
+  );
+  const copyId = page.url().split("/editor/")[1].split(/[?#]/)[0];
+  drawingIds.push(copyId);
+  expect(copyId).not.toBe(template.id);
+  const copy = await getDrawing(request, copyId);
+  expect(copy.name).toBe(template.name);
+  expect(copy.collectionId).toBeNull();
+  expect(copy.elements?.map((e) => e.id)).toEqual(["template-rect"]);
 });

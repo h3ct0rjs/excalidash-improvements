@@ -19,6 +19,7 @@ import {
   Loader2,
   Presentation,
   Share2,
+  Star,
 } from "lucide-react";
 import clsx from "clsx";
 import { Toaster } from "sonner";
@@ -46,6 +47,8 @@ type EditorViewProps = {
   historyPreview: DrawingSnapshotFull | null;
   historyButtonRef: React.RefObject<HTMLButtonElement>;
   shareButtonRef: React.RefObject<HTMLButtonElement>;
+  /** Fork: the star toggle, when this user can star the drawing. */
+  favoriteButton?: React.ReactNode;
   isRenaming: boolean;
   isSavingOnLeave: boolean;
   isSceneLoading: boolean;
@@ -86,6 +89,30 @@ type EditorViewProps = {
   onHistoryOpen: () => void;
   onToggleAutoHide: () => void;
   onToggleTheme: () => void;
+};
+
+// Fork: stars the open drawing, like the star on its dashboard card.
+export const FavoriteToggle: React.FC<{
+  isFavorite: boolean;
+  onToggle: () => void;
+}> = ({ isFavorite, onToggle }) => {
+  const label = isFavorite ? "Remove from favorites" : "Add to favorites";
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className="ui-toolbar-button"
+      data-testid="editor-favorite"
+      aria-pressed={isFavorite}
+      aria-label={label}
+      title={label}
+    >
+      <Star
+        size={20}
+        className={clsx(isFavorite && "fill-amber-400 text-amber-500")}
+      />
+    </button>
+  );
 };
 
 const CollaboratorAvatar = ({
@@ -178,6 +205,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   historyPreview,
   historyButtonRef,
   shareButtonRef,
+  favoriteButton,
   isRenaming,
   isSavingOnLeave,
   isSceneLoading,
@@ -283,6 +311,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             Read-only
           </span>
         ) : null}
+        {favoriteButton}
         {canEdit && id ? (
           <button
             ref={historyButtonRef}
