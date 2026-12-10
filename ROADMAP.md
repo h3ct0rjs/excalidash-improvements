@@ -162,6 +162,7 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 
 - [x] Notes per slide, stored in the frame's `customData`
 - [x] Presenter window (P while presenting) with the current slide, the next one, the notes and a timer, while the audience sees only the slide
+- [ ] Notes: a field left focused can write old text over notes a collaborator changed meanwhile; and the last 400 ms of typing are lost if the tab closes
 
 ### 14. Phone remote for presentations
 
@@ -196,4 +197,5 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 - [x] Check what the dashboard search covers today (names only)
 - [x] Match the text inside drawings and the names of their frames ("Search inside drawings" toggle next to the search box)
 - [ ] Search index (a derived text column or FTS): today at most the 300 newest candidates are checked per search, and accented letters must match in case
+- [ ] Search inside drawings: its own rate limit (a term such as "id" makes every drawing a candidate, and each request parses up to 300 of them), and match text that is split over lines
 - [ ] Show the matching text on the drawing card instead of a list above the grid

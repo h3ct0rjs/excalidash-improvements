@@ -251,4 +251,19 @@ describe("remembering the minimap", () => {
     expect(readMinimapShown()).toBe(false);
     expect(() => writeMinimapShown(true)).not.toThrow();
   });
+
+  describe("minimap with a very long stroke", () => {
+    it("measures a stroke of 300000 points", () => {
+      const points = Array.from({ length: 300000 }, (_, index) => [
+        index % 500,
+        -(index % 300),
+      ]);
+      expect(elementBox({ x: 10, y: 20, points } as never)).toEqual({
+        x: 10,
+        y: -279,
+        width: 499,
+        height: 299,
+      });
+    });
+  });
 });

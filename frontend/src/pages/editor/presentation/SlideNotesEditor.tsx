@@ -85,7 +85,7 @@ export const SlideNotesEditor: React.FC<SlideNotesEditorProps> = ({
       rows={3}
       maxLength={SLIDE_NOTES_MAX}
       value={draft}
-      placeholder="Speaker notes: only you see them, in the presenter view"
+      placeholder="Speaker notes, shown in the presenter view. Saved with the drawing: anyone who can open it can read them"
       aria-label={`Speaker notes for ${title}`}
       data-testid="slide-notes"
       onChange={(event) => type(event.target.value)}

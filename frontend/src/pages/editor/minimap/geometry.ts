@@ -44,15 +44,23 @@ export const elementBox = (element: MinimapElement): Box | null => {
     (point) => isNumber(point?.[0]) && isNumber(point?.[1]),
   );
   if (points && points.length > 0) {
-    const xs = points.map((point) => point[0]);
-    const ys = points.map((point) => point[1]);
-    const left = Math.min(...xs);
-    const top = Math.min(...ys);
+    // A loop, not Math.min(...xs): a long freehand stroke has more points
+    // than a call can take as arguments.
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const [px, py] of points) {
+      if (px < left) left = px;
+      if (px > right) right = px;
+      if (py < top) top = py;
+      if (py > bottom) bottom = py;
+    }
     return {
       x: element.x + left,
       y: element.y + top,
-      width: Math.max(...xs) - left,
-      height: Math.max(...ys) - top,
+      width: right - left,
+      height: bottom - top,
     };
   }
   if (!isNumber(element.width) || !isNumber(element.height)) return null;
