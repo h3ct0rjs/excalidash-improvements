@@ -81,6 +81,8 @@ Start a new drawing from an existing one. A template is any drawing kept in your
 - [x] Check what the existing backup/export already covers
 - [x] Select several drawings, or a whole collection, and download a zip of PNG, SVG or `.excalidraw` files
 - [ ] PDF as an export format
+- [ ] Limit a batch export by size as well as by count (200 drawings full of images can exhaust the tab's memory), and make cancel take effect while a listing or a drawing's images are loading
+- [ ] "Include subcollections": stop requests left over when switching collection, and refresh less than the whole subtree after each change
 - [ ] Remember "Include subcollections" with the account instead of the browser (needs a backend preference)
 
 ## 6. Favorites and recents

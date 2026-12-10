@@ -76,8 +76,9 @@ export const buildPaletteSections = ({
   const sections: PaletteSection[] = [
     { id: "drawings", items: drawingItems },
     { id: "collections", items: collectionItems },
-    { id: "templates", items: templateItems },
+    // Actions first, so "new" + Enter still makes an empty drawing.
     { id: "actions", items: actionItems },
+    { id: "templates", items: templateItems },
   ];
   return sections.filter((section) => section.items.length > 0);
 };

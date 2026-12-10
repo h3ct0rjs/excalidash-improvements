@@ -31,13 +31,13 @@ const templateItems = (query: string, list = templates) =>
   build(query, list).find((section) => section.id === "templates")?.items ?? [];
 
 describe("command palette templates", () => {
-  it("offers one entry per template, between collections and actions", () => {
+  it("offers one entry per template, after the actions", () => {
     const sections = build("");
     expect(sections.map((section) => section.id)).toEqual([
-      "templates",
       "actions",
+      "templates",
     ]);
-    expect(sections[0].items).toEqual([
+    expect(sections[1].items).toEqual([
       {
         kind: "template",
         id: "t1",

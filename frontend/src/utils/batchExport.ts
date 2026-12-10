@@ -11,8 +11,12 @@ export const BATCH_EXPORT_LIMIT = 200;
 
 export const FAILED_REPORT_NAME = "failed.txt";
 
-const MAX_BASE_NAME_LENGTH = 120;
-const RESERVED_WINDOWS_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+// File systems limit a name to 255 bytes; this leaves room for " (12).excalidraw".
+const MAX_BASE_NAME_BYTES = 200;
+// "con" and "con.txt" are both the console device on Windows.
+const RESERVED_WINDOWS_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
+const utf8Length = (text: string) => new TextEncoder().encode(text).length;
 
 /**
  * A drawing name made safe as a file name on Windows, macOS and Linux, without
@@ -23,10 +27,18 @@ export const sanitizeFileName = (name: string): string => {
     // Path separators, characters Windows refuses, and control characters.
     // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, "_")
+    // Marks that change the direction of the text can disguise a name.
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (safe.length > MAX_BASE_NAME_LENGTH) {
-    safe = safe.slice(0, MAX_BASE_NAME_LENGTH).trim();
+  if (utf8Length(safe) > MAX_BASE_NAME_BYTES) {
+    // Cut by whole characters, so a character is never split in two.
+    let kept = "";
+    for (const character of safe) {
+      if (utf8Length(kept + character) > MAX_BASE_NAME_BYTES) break;
+      kept += character;
+    }
+    safe = kept.trim();
   }
   // Windows drops trailing dots and spaces; a leading dot hides the file.
   safe = safe.replace(/[. ]+$/, "").replace(/^\.+/, "");

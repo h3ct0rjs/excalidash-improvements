@@ -40,8 +40,18 @@ describe("batch export file names", () => {
     expect(sanitizeFileName("../../etc/passwd")).toBe("_.._etc_passwd");
   });
 
-  it("cuts very long names", () => {
-    expect(sanitizeFileName("x".repeat(500))).toHaveLength(120);
+  it("cuts very long names by bytes, never splitting a character", () => {
+    expect(sanitizeFileName("x".repeat(500))).toHaveLength(200);
+    const cjk = sanitizeFileName("图".repeat(200));
+    expect(new TextEncoder().encode(cjk).length).toBeLessThanOrEqual(200);
+    expect(cjk).toBe("图".repeat(66));
+  });
+
+  it("escapes Windows device names and drops direction marks", () => {
+    expect(sanitizeFileName("con")).toBe("_con");
+    expect(sanitizeFileName("CON.txt")).toBe("_CON.txt");
+    expect(sanitizeFileName("console")).toBe("console");
+    expect(sanitizeFileName("plan\u202Egnp.exe")).toBe("plangnp.exe");
   });
 
   it("numbers duplicates, ignoring case", () => {
