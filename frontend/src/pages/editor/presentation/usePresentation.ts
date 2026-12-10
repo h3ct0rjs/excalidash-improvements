@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
-import { CaptureUpdateAction, newElementWith } from "@excalidraw/excalidraw";
+import {
+  CaptureUpdateAction,
+  convertToExcalidrawElements,
+  newElementWith,
+} from "@excalidraw/excalidraw";
 import {
   duplicateSlideOrderChanges,
   getSlides,
+  nextSlidePlacement,
   parsePresentationLink,
   slideNotes,
   slideOrderChanges,
@@ -11,13 +16,21 @@ import {
   withSlideNotes,
   withoutPresentationParams,
 } from "./slides";
-import { registerNotesSaver } from "./notesSaver";
+import {
+  flushPendingNotes,
+  registerNotesSaver,
+  registerPanelActions,
+} from "./notesSaver";
+import { withSlideReveal } from "./reveal";
 import type { PresentationScene } from "./renderSlide";
 import type { Slide } from "./slides";
 
 type Presenting = {
+  /** The drawing as the deck last saw it; it follows the canvas. */
   scene: PresentationScene;
   slides: Slide[];
+  /** `slideRevisions` of that deck: what a change is compared with. */
+  signature: string;
   startIndex: number;
   /** Seconds per slide when the link asked to advance on its own. */
   autoAdvance: number | null;
@@ -25,6 +38,8 @@ type Presenting = {
 
 // How long a `?present=1` link waits for the scene to have frames.
 const LINK_START_WAIT_MS = 5000;
+// Fork: how long after a change of the canvas the deck on screen follows it.
+const FOLLOW_DELAY_MS = 300;
 
 /**
  * State of the slides panel and of present mode. The list of slides follows
@@ -118,16 +133,59 @@ export const usePresentation = (
 
   const present = useCallback(
     (startIndex: number, autoAdvance: number | null = null) => {
+      // Fork: notes still waiting for their timer are part of the deck.
+      flushPendingNotes();
       const scene = getScene();
       if (!scene) return false;
       const deck = getSlides(scene.elements);
       if (deck.length === 0) return false;
       setIsPanelOpen(false);
-      setPresenting({ scene, slides: deck, startIndex, autoAdvance });
+      setPresenting({
+        scene,
+        slides: deck,
+        signature: slideRevisions(scene.elements, deck).join("|"),
+        startIndex,
+        autoAdvance,
+      });
       return true;
     },
     [getScene],
   );
+
+  // Fork: the deck follows the drawing while it is presented. The canvas
+  // reports every move of the pointer, so a change only starts a timer; when
+  // it fires the slides are compared, and the deck is replaced only if a
+  // frame or something on one changed. A drawing left without frames keeps
+  // the deck it had.
+  const isPresenting = presenting !== null;
+  useEffect(() => {
+    const api = excalidrawAPIRef.current;
+    if (!isPresenting || !api) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const follow = () => {
+      timer = null;
+      const scene = getScene();
+      if (!scene) return;
+      const deck = getSlides(scene.elements);
+      if (deck.length === 0) return;
+      const signature = slideRevisions(scene.elements, deck).join("|");
+      setPresenting((current) =>
+        !current || current.signature === signature
+          ? current
+          : { ...current, scene, slides: deck, signature },
+      );
+    };
+    const schedule = () => {
+      if (timer === null) timer = setTimeout(follow, FOLLOW_DELAY_MS);
+    };
+    // Whatever changed between the start and this subscription.
+    schedule();
+    const unsubscribe = api.onChange(schedule);
+    return () => {
+      unsubscribe();
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [excalidrawAPIRef, getScene, isPresenting]);
 
   // Fork: a link with `?present=1` starts the presentation by itself, once
   // the editor is up and the scene has frames. The address bar is read, not
@@ -222,6 +280,72 @@ export const usePresentation = (
     [getScene, saveNotes],
   );
 
+  // Fork: "Reveal step by step" of a slide, kept in its frame like the notes.
+  const setReveal = useCallback(
+    (slideId: string, on: boolean) => {
+      const api = excalidrawAPIRef.current;
+      if (!api || !canEdit) return;
+      const elements: readonly any[] = api.getSceneElementsIncludingDeleted();
+      api.updateScene({
+        elements: elements.map((element) =>
+          element.id === slideId && element.type === "frame"
+            ? newElementWith(element, {
+                customData: withSlideReveal(element.customData, on),
+              })
+            : element,
+        ),
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    },
+    [canEdit, excalidrawAPIRef],
+  );
+
+  // Fork: "Add slide". An empty frame after the last slide, last in the
+  // deck, then shown on the canvas. One change, so one undo step.
+  const addSlide = useCallback(() => {
+    const api = excalidrawAPIRef.current;
+    if (!api || !canEdit) return;
+    const elements: readonly any[] = api.getSceneElementsIncludingDeleted();
+    const state = api.getAppState();
+    const zoom = state.zoom?.value || 1;
+    const place = nextSlidePlacement(elements, {
+      // An empty deck starts in the middle of what the canvas shows.
+      x: Math.round((state.width || 0) / 2 / zoom - (state.scrollX || 0) - 640),
+      y: Math.round(
+        (state.height || 0) / 2 / zoom - (state.scrollY || 0) - 360,
+      ),
+    });
+    const [made] = convertToExcalidrawElements([
+      { type: "frame", children: [], ...place },
+    ]);
+    if (!made) return;
+    // The frame's box is set again: the library works one out from the
+    // frame's children, and this one has none.
+    const frame = newElementWith(made as any, { ...place, name: null });
+    const orders = slideOrderChanges(
+      [...elements, frame],
+      [...getSlides(elements).map((slide) => slide.id), frame.id],
+    );
+    api.updateScene({
+      elements: [...elements, frame].map((element) =>
+        orders.has(element.id)
+          ? newElementWith(element, {
+              customData: {
+                ...element.customData,
+                slideOrder: orders.get(element.id),
+              },
+            })
+          : element,
+      ),
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    api.scrollToContent(frame, { fitToViewport: true, animate: true });
+  }, [canEdit, excalidrawAPIRef]);
+  useEffect(
+    () => registerPanelActions(getScene, { setReveal, addSlide }),
+    [addSlide, getScene, setReveal],
+  );
+
   return {
     isPanelOpen,
     openPanel: useCallback(() => setIsPanelOpen(true), []),
@@ -235,5 +359,7 @@ export const usePresentation = (
     goTo,
     reorder,
     saveNotes,
+    setReveal,
+    addSlide,
   };
 };

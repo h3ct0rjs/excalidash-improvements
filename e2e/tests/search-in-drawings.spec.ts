@@ -82,16 +82,21 @@ test("finds a drawing by the text inside it only when asked to", async ({
   await searchInput.fill(word);
   await expect(page.getByText("No drawings found")).toBeVisible();
   await expect(card(page, withText.id)).toHaveCount(0);
-  await expect(page.getByTestId("content-matches")).toHaveCount(0);
+  await expect(page.getByTestId("content-search-notes")).toHaveCount(0);
 
-  // On: the drawing with the text shows up, with the text that matched.
+  // On: the drawing with the text shows up, and its card shows the text
+  // that matched, under the name.
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(card(page, withText.id)).toBeVisible();
   await expect(card(page, without.id)).toHaveCount(0);
-  await expect(page.getByTestId(`content-match-${withText.id}`)).toContainText(
-    `quarterly ${word}`,
+  const snippet = card(page, withText.id).getByTestId(
+    `content-match-${withText.id}`,
   );
+  await expect(snippet).toHaveText(`quarterly ${word}`);
+  await expect(snippet).toHaveAttribute("title", `quarterly ${word}`);
+  // The whole search was done: nothing to say above the grid.
+  await expect(page.getByTestId("content-search-notes")).toHaveCount(0);
 
   // The choice is remembered in this browser.
   expect(
@@ -104,10 +109,12 @@ test("finds a drawing by the text inside it only when asked to", async ({
   await searchInput.fill(word);
   await expect(card(page, withText.id)).toBeVisible();
 
-  // Names are still searched with the option on.
+  // Names are still searched with the option on; a drawing found by its
+  // name has no snippet.
   await searchInput.fill(`Search_Other_${stamp}`);
   await expect(card(page, without.id)).toBeVisible();
   await expect(card(page, withText.id)).toHaveCount(0);
+  await expect(page.getByTestId(`content-match-${without.id}`)).toHaveCount(0);
 
   // Off again: back to names only.
   await searchInput.fill(word);
@@ -116,4 +123,53 @@ test("finds a drawing by the text inside it only when asked to", async ({
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(card(page, withText.id)).toHaveCount(0);
   await expect(page.getByText("No drawings found")).toBeVisible();
+});
+
+test("falls back to name matches while content searches are paused", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  const word = `paused${stamp}`;
+  const byName = await createDrawing(request, {
+    name: `Search_${word}`,
+  });
+  const byText = await createDrawing(request, {
+    name: `Search_Hidden_${stamp}`,
+    elements: [textElement(`inside ${word}`)],
+  });
+  drawingIds.push(byName.id, byText.id);
+
+  // The server's answer once a user is over the content-search limit.
+  await page.route(/\/drawings\?/, async (route) => {
+    if (!new URL(route.request().url()).searchParams.has("searchContent")) {
+      return route.fallback();
+    }
+    await route.fulfill({
+      status: 429,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "Rate limit exceeded",
+        message: "Too many searches inside drawings",
+        code: "CONTENT_SEARCH_RATE_LIMITED",
+      }),
+    });
+  });
+
+  await page.goto("/");
+  const searchInput = page.getByPlaceholder("Search drawings...");
+  await searchInput.waitFor();
+  await page.getByRole("button", { name: "Search inside drawings" }).click();
+  await searchInput.fill(word);
+
+  // No error screen: the name match is listed, with a note about the pause.
+  await expect(card(page, byName.id)).toBeVisible();
+  await expect(card(page, byText.id)).toHaveCount(0);
+  await expect(page.getByTestId("content-search-paused")).toContainText(
+    "Searching inside drawings is paused for a moment",
+  );
+
+  // Leave the option off for the tests that follow in this browser context.
+  await page.getByRole("button", { name: "Search inside drawings" }).click();
+  await expect(page.getByTestId("content-search-notes")).toHaveCount(0);
 });

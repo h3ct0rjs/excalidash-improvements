@@ -24,12 +24,14 @@ export const shouldSearchContent = (
 
 /** The snippet the server sent for a drawing found by its content. */
 export const contentMatchOf = (drawing: DrawingSummary): string | undefined => {
-  const value = (drawing as { contentMatch?: unknown }).contentMatch;
+  const value: unknown = drawing.contentMatch;
   return typeof value === "string" && value.length > 0 ? value : undefined;
 };
 
+// The same comparison the server makes: composed form, one space for any run
+// of whitespace, case ignored.
 const normalize = (value: string) =>
-  value.replace(/\s+/g, " ").trim().toLowerCase();
+  value.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
  * Whether a drawing found by its content still fits a term the user has kept
@@ -47,50 +49,44 @@ export const contentMatchIncludes = (
   );
 };
 
-export type ContentMatchEntry = { id: string; name: string; snippet: string };
+/** `code` of the server's 429 when its limit on content searches is hit. */
+export const CONTENT_SEARCH_RATE_LIMITED_CODE = "CONTENT_SEARCH_RATE_LIMITED";
 
-/** The drawings of a list that were found by their content, in list order. */
-export const contentMatchEntries = (
-  drawings: DrawingSummary[],
-): ContentMatchEntry[] => {
-  const entries: ContentMatchEntry[] = [];
-  for (const drawing of drawings) {
-    const snippet = contentMatchOf(drawing);
-    if (snippet) entries.push({ id: drawing.id, name: drawing.name, snippet });
-  }
-  return entries;
+/**
+ * True for the server's "too many searches inside drawings" answer. The
+ * general rate limit also answers 429, without this code, and stays an error.
+ */
+export const isContentSearchRateLimited = (error: unknown): boolean => {
+  const response = (
+    error as { response?: { status?: unknown; data?: unknown } } | null
+  )?.response;
+  if (!response || response.status !== 429) return false;
+  const data = response.data;
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as { code?: unknown }).code === CONTENT_SEARCH_RATE_LIMITED_CODE
+  );
 };
 
-export type SnippetPart = { text: string; match: boolean };
-
-/** Splits a snippet so the searched term can be emphasised. */
-export const splitSnippet = (snippet: string, term: string): SnippetPart[] => {
-  const needle = term.trim().toLowerCase();
-  if (!needle) return snippet ? [{ text: snippet, match: false }] : [];
-  const parts: SnippetPart[] = [];
-  const haystack = snippet.toLowerCase();
-  // Lowercasing can change the length of a few characters; then the positions
-  // would not line up, so the snippet is shown plain.
-  if (haystack.length !== snippet.length) {
-    return [{ text: snippet, match: false }];
+/**
+ * Runs a list request that may search inside drawings. When the server has
+ * paused content searches for this user, the same request is made again by
+ * name only and `onPaused` is called, so the user still gets the name matches.
+ */
+export const withContentSearchFallback = async <T>(
+  searchContent: boolean,
+  request: (searchContent: boolean) => Promise<T>,
+  onPaused: () => void,
+): Promise<T> => {
+  if (!searchContent) return request(false);
+  try {
+    return await request(true);
+  } catch (error) {
+    if (!isContentSearchRateLimited(error)) throw error;
+    onPaused();
+    return request(false);
   }
-  let from = 0;
-  for (;;) {
-    const index = haystack.indexOf(needle, from);
-    if (index < 0) break;
-    if (index > from) {
-      parts.push({ text: snippet.slice(from, index), match: false });
-    }
-    parts.push({
-      text: snippet.slice(index, index + needle.length),
-      match: true,
-    });
-    from = index + needle.length;
-  }
-  if (from < snippet.length) {
-    parts.push({ text: snippet.slice(from), match: false });
-  }
-  return parts;
 };
 
 export const readStoredSearchContent = (

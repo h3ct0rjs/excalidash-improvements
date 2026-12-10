@@ -9,6 +9,11 @@ export interface DrawingSummary {
   accessLevel?: "none" | "view" | "edit" | "owner";
   userId?: string;
   creatorName?: string | null;
+  /**
+   * Fork: only from a list searched with `searchContent`. The text inside the
+   * drawing that matched, for a drawing found by its content.
+   */
+  contentMatch?: string;
 }
 export interface Drawing extends DrawingSummary {
   elements: any[];

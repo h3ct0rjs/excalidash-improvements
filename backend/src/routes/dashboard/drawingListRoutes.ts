@@ -20,6 +20,7 @@ import {
   resolveContentSearchTerm,
   scanContentMatches,
 } from "./drawingContentSearch";
+import { contentSearchRateLimiter } from "./contentSearchRateLimit";
 
 // Server-side page size applied when a client omits `limit`, so the list
 // endpoints can never return an unbounded payload (previously every drawing,
@@ -195,6 +196,8 @@ export const registerDrawingListRoutes = (
       let contentMatches: Map<string, string> | null = null;
       let contentSearchTruncated = false;
       if (contentTerm) {
+        // Counted here, after the cache: only a request that scans is limited.
+        if (!(await contentSearchRateLimiter.consume(req, res))) return;
         const { name: nameFilter, ...scope } = where;
         const fragment = contentPrefilterFragment(contentTerm);
         const scanned = await scanContentMatches({
@@ -428,6 +431,7 @@ export const registerDrawingListRoutes = (
       let contentMatches: Map<string, string> | null = null;
       let contentSearchTruncated = false;
       if (contentTerm) {
+        if (!(await contentSearchRateLimiter.consume(req, res))) return;
         const fragment = contentPrefilterFragment(contentTerm);
         const scanned = await scanContentMatches({
           term: contentTerm,

@@ -1,15 +1,16 @@
-import { act, create } from "react-test-renderer";
+import { create } from "react-test-renderer";
 import { describe, expect, it, vi } from "vitest";
 import { buildDrawingParams } from "../src/api/drawings";
-import { ContentMatches } from "../src/pages/dashboard/ContentMatches";
+import { ContentSearchNotes } from "../src/pages/dashboard/ContentMatches";
 import { matchesDrawingSearch } from "../src/pages/dashboard/useDashboardData";
 import {
+  CONTENT_SEARCH_RATE_LIMITED_CODE,
   SEARCH_CONTENT_KEY,
-  contentMatchEntries,
   contentMatchOf,
+  isContentSearchRateLimited,
   readStoredSearchContent,
   shouldSearchContent,
-  splitSnippet,
+  withContentSearchFallback,
 } from "../src/pages/dashboard/searchContent";
 import type { DrawingSummary } from "../src/types";
 
@@ -103,19 +104,6 @@ describe("content matches", () => {
     expect(contentMatchOf(drawing("a", "A", 3))).toBeUndefined();
   });
 
-  it("lists the drawings found by content, in list order", () => {
-    expect(
-      contentMatchEntries([
-        drawing("a", "By name"),
-        drawing("b", "Plan", "quarterly budget"),
-        drawing("c", "Notes", "budget review"),
-      ]),
-    ).toEqual([
-      { id: "b", name: "Plan", snippet: "quarterly budget" },
-      { id: "c", name: "Notes", snippet: "budget review" },
-    ]);
-  });
-
   it("keeps content matches through the local filter only when asked", () => {
     const byContent = drawing("b", "Plan", "Quarterly  Budget");
     expect(matchesDrawingSearch(byContent, "budget")).toBe(false);
@@ -131,77 +119,103 @@ describe("content matches", () => {
   });
 });
 
-describe("splitSnippet", () => {
-  it("marks every occurrence, ignoring case", () => {
-    expect(splitSnippet("Budget and budget", "budget")).toEqual([
-      { text: "Budget", match: true },
-      { text: " and ", match: false },
-      { text: "budget", match: true },
-    ]);
-  });
+describe("content search rate limit", () => {
+  const limited = {
+    response: {
+      status: 429,
+      data: {
+        error: "Rate limit exceeded",
+        code: CONTENT_SEARCH_RATE_LIMITED_CODE,
+      },
+    },
+  };
 
-  it("returns the snippet plain when the term is not in it", () => {
-    expect(splitSnippet("…quarterly plan…", "budget")).toEqual([
-      { text: "…quarterly plan…", match: false },
-    ]);
-    expect(splitSnippet("plan", " ")).toEqual([{ text: "plan", match: false }]);
-    expect(splitSnippet("", "budget")).toEqual([]);
-  });
-
-  it("never loses text", () => {
-    const snippet = "İstanbul budget İ";
+  it("recognises only the server's own answer", () => {
+    expect(isContentSearchRateLimited(limited)).toBe(true);
+    // The general rate limit, and anything else, stays an error.
     expect(
-      splitSnippet(snippet, "budget")
-        .map((part) => part.text)
-        .join(""),
-    ).toBe(snippet);
+      isContentSearchRateLimited({
+        response: { status: 429, data: { error: "Rate limit exceeded" } },
+      }),
+    ).toBe(false);
+    expect(
+      isContentSearchRateLimited({
+        response: { status: 500, data: limited.response.data },
+      }),
+    ).toBe(false);
+    expect(
+      isContentSearchRateLimited({ response: { status: 429, data: "slow" } }),
+    ).toBe(false);
+    expect(isContentSearchRateLimited(new Error("network"))).toBe(false);
+    expect(isContentSearchRateLimited(null)).toBe(false);
+  });
+
+  it("asks once, inside drawings, when the server allows it", async () => {
+    const request = vi.fn(async (inside: boolean) => (inside ? "in" : "name"));
+    const onPaused = vi.fn();
+    expect(await withContentSearchFallback(true, request, onPaused)).toBe("in");
+    expect(request.mock.calls).toEqual([[true]]);
+    expect(onPaused).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the name matches when the search is paused", async () => {
+    const request = vi.fn(async (inside: boolean) => {
+      if (inside) throw limited;
+      return "name";
+    });
+    const onPaused = vi.fn();
+    expect(await withContentSearchFallback(true, request, onPaused)).toBe(
+      "name",
+    );
+    expect(request.mock.calls).toEqual([[true], [false]]);
+    expect(onPaused).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes every other failure on", async () => {
+    const failure = { response: { status: 500 } };
+    const request = vi.fn(async () => {
+      throw failure;
+    });
+    const onPaused = vi.fn();
+    await expect(
+      withContentSearchFallback(true, request, onPaused),
+    ).rejects.toBe(failure);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(onPaused).not.toHaveBeenCalled();
+  });
+
+  it("does not ask inside drawings when the option is off", async () => {
+    const request = vi.fn(async (inside: boolean) => inside);
+    expect(await withContentSearchFallback(false, request, vi.fn())).toBe(
+      false,
+    );
+    expect(request.mock.calls).toEqual([[false]]);
   });
 });
 
-describe("ContentMatches", () => {
-  const entries = [{ id: "b", name: "Plan", snippet: "quarterly budget" }];
+describe("ContentSearchNotes", () => {
+  const find = (renderer: ReturnType<typeof create>, testId: string) =>
+    renderer.root.findAllByProps({ "data-testid": testId });
 
-  it("renders nothing without matches", () => {
+  it("renders nothing when the search was complete", () => {
     const renderer = create(
-      <ContentMatches
-        entries={[]}
-        term="budget"
-        truncated={false}
-        onOpen={() => {}}
-      />,
+      <ContentSearchNotes truncated={false} paused={false} />,
     );
     expect(renderer.toJSON()).toBeNull();
   });
 
-  it("lists the matches and opens the one clicked", () => {
-    const onOpen = vi.fn();
-    const renderer = create(
-      <ContentMatches
-        entries={entries}
-        term="budget"
-        truncated={false}
-        onOpen={onOpen}
-      />,
-    );
-    const row = renderer.root.findByProps({
-      "data-testid": "content-match-b",
-    });
-    expect(row.findByType("mark").children).toEqual(["budget"]);
-    expect(
-      renderer.root.findAllByProps({
-        "data-testid": "content-matches-truncated",
-      }),
-    ).toHaveLength(0);
-    act(() => row.props.onClick());
-    expect(onOpen).toHaveBeenCalledWith(entries[0]);
+  it("says when the server could not check every drawing", () => {
+    const renderer = create(<ContentSearchNotes truncated paused={false} />);
+    expect(find(renderer, "content-matches-truncated")).toHaveLength(1);
+    expect(find(renderer, "content-search-paused")).toHaveLength(0);
   });
 
-  it("says when the server could not check every drawing", () => {
-    const renderer = create(
-      <ContentMatches entries={[]} term="budget" truncated onOpen={() => {}} />,
+  it("says when searching inside drawings is paused", () => {
+    const renderer = create(<ContentSearchNotes truncated={false} paused />);
+    const [note] = find(renderer, "content-search-paused");
+    expect(note.children.join("")).toContain(
+      "Searching inside drawings is paused for a moment",
     );
-    expect(
-      renderer.root.findByProps({ "data-testid": "content-matches-truncated" }),
-    ).toBeTruthy();
+    expect(find(renderer, "content-matches-truncated")).toHaveLength(0);
   });
 });

@@ -1,6 +1,7 @@
 import type React from "react";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import * as api from "../../api";
+import { loadDrawingMarks } from "../../components/sidebar/drawingMarksStore";
 
 type LegacyDbImportConfirmation = {
   isOpen: boolean;
@@ -264,6 +265,9 @@ export const SettingsConfirmModals = ({
             info: null,
           });
           setBackupImportSuccess(true);
+          // Fork: the backup may have restored stars; show them in the
+          // sidebar without a page reload.
+          void loadDrawingMarks();
         } catch (err: unknown) {
           console.error("Backup import failed:", err);
           let message = "Failed to import backup.";

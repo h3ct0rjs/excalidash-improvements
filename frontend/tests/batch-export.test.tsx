@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import JSZip from "jszip";
 import {
   BATCH_EXPORT_LIMIT,
+  BATCH_EXPORT_MAX_BYTES,
   FAILED_REPORT_NAME,
   batchExportSummary,
   batchExportZipName,
@@ -9,6 +10,7 @@ import {
   buildFailedReport,
   collectBatchExport,
   createFileNameAllocator,
+  entryByteLength,
   pickReferencedFiles,
   sanitizeFileName,
   zipBatchExport,
@@ -211,7 +213,7 @@ describe("batch export run", () => {
       "1 drawing could not be exported:\n\n- Broken (3): Could not bundle 1 image\n",
     );
     expect(batchExportSummary(result, drawings.length)).toBe(
-      'Exported 3 of 4 drawings. Failed: "Broken" (listed in failed.txt)',
+      'Exported 3 of 4 drawings. Failed: "Broken". See failed.txt in the zip.',
     );
   });
 
@@ -272,6 +274,145 @@ describe("batch export run", () => {
 
   it("caps an export at 200 drawings", () => {
     expect(BATCH_EXPORT_LIMIT).toBe(200);
+  });
+});
+
+describe("batch export size limit", () => {
+  const drawings = ["1", "2", "3", "4", "5"].map((id) => ({
+    id,
+    name: `Drawing ${id}`,
+  }));
+
+  it("counts the bytes that go into the zip", () => {
+    expect(entryByteLength("abc")).toBe(3);
+    // Two bytes for "é", three for "€".
+    expect(entryByteLength("é€")).toBe(5);
+    expect(entryByteLength(new Uint8Array(7))).toBe(7);
+    expect(BATCH_EXPORT_MAX_BYTES).toBe(300 * 1024 * 1024);
+  });
+
+  it("stops loading drawings once the files are over the limit", async () => {
+    const exportDrawing = vi.fn(async () => new Uint8Array(40));
+    const progress: string[] = [];
+    const result = await collectBatchExport({
+      drawings,
+      format: "png",
+      exportDrawing,
+      maxBytes: 100,
+      onProgress: (done, total) => progress.push(`${done}/${total}`),
+    });
+    // 40 + 40 is under the limit, the third file crosses it and is kept.
+    expect(exportDrawing).toHaveBeenCalledTimes(3);
+    expect(result.cancelled).toBe(false);
+    expect(result.totalBytes).toBe(120);
+    expect(result.sizeLimitBytes).toBe(100);
+    expect(result.entries.map((entry) => entry.name)).toEqual([
+      "Drawing 1.png",
+      "Drawing 2.png",
+      "Drawing 3.png",
+      FAILED_REPORT_NAME,
+    ]);
+    expect(result.failures).toEqual([
+      {
+        id: "4",
+        name: "Drawing 4",
+        reason: "left out: the export reached its size limit of 0 MB",
+        skipped: true,
+      },
+      {
+        id: "5",
+        name: "Drawing 5",
+        reason: "left out: the export reached its size limit of 0 MB",
+        skipped: true,
+      },
+    ]);
+    expect(result.entries.at(-1)?.data).toContain(
+      "- Drawing 4 (4): left out: the export reached its size limit",
+    );
+    expect(progress.at(-1)).toBe("5/5");
+  });
+
+  it("keeps a single drawing that is larger than the limit", async () => {
+    const result = await collectBatchExport({
+      drawings: drawings.slice(0, 1),
+      format: "excalidraw",
+      exportDrawing: async () => "x".repeat(500),
+      maxBytes: 100,
+    });
+    expect(result.entries).toHaveLength(1);
+    expect(result.failures).toEqual([]);
+    expect(result.sizeLimitBytes).toBeUndefined();
+    expect(batchExportSummary(result, 1)).toBeNull();
+  });
+
+  it("does not skip anything at exactly the limit", async () => {
+    const result = await collectBatchExport({
+      drawings: drawings.slice(0, 3),
+      format: "svg",
+      exportDrawing: async () => "x".repeat(50),
+      maxBytes: 100,
+    });
+    // 100 bytes after two files is not over the limit: the third is loaded.
+    expect(result.entries).toHaveLength(3);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("does not count failed drawings towards the limit", async () => {
+    const result = await collectBatchExport({
+      drawings,
+      format: "png",
+      exportDrawing: async (target) => {
+        if (target.id === "2") throw new Error("broken");
+        return new Uint8Array(60);
+      },
+      maxBytes: 100,
+    });
+    expect(result.entries.map((entry) => entry.name)).toEqual([
+      "Drawing 1.png",
+      "Drawing 3.png",
+      FAILED_REPORT_NAME,
+    ]);
+    expect(result.failures.map((failure) => failure.skipped ?? false)).toEqual([
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it("says in the summary how many were left out, and why", () => {
+    const megabyte = 1024 * 1024;
+    const skipped = (id: string) => ({
+      id,
+      name: `Drawing ${id}`,
+      reason: "left out",
+      skipped: true,
+    });
+    expect(
+      batchExportSummary(
+        {
+          entries: [],
+          cancelled: false,
+          failures: [skipped("4"), skipped("5")],
+          sizeLimitBytes: 300 * megabyte,
+        },
+        5,
+      ),
+    ).toBe(
+      "Exported 3 of 5 drawings. The export stopped at its size limit of 300 MB: 2 drawings were left out. Export the rest separately. See failed.txt in the zip.",
+    );
+    expect(
+      batchExportSummary(
+        {
+          entries: [],
+          cancelled: false,
+          failures: [{ id: "2", name: "Broken", reason: "x" }, skipped("5")],
+          sizeLimitBytes: 300 * megabyte,
+        },
+        5,
+      ),
+    ).toBe(
+      'Exported 3 of 5 drawings. The export stopped at its size limit of 300 MB: 1 drawing was left out. Export the rest separately. Failed: "Broken". See failed.txt in the zip.',
+    );
   });
 });
 

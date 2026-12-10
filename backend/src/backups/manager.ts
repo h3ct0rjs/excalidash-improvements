@@ -7,6 +7,14 @@ import {
   isSqliteDatabaseUrl,
   parseCronSchedule,
 } from "./scheduler";
+import {
+  advanceBackupFailureStreak,
+  createDefaultBackupFailureNotifier,
+  markBackupFailureNotified,
+  NO_BACKUP_FAILURES,
+  type BackupFailureNotifier,
+  type BackupFailureStreak,
+} from "./failureNotice";
 
 // Fork: scheduled backups that an admin can change at runtime. The schedule
 // from the environment (BACKUP_SCHEDULE, BACKUP_RETENTION_DAYS) stays the
@@ -40,6 +48,57 @@ export type BackupRun = {
   trigger: "schedule" | "manual";
   file: string | null;
   error: string | null;
+};
+
+// Fork: how the scheduled backups are doing. Kept in a small file next to the
+// backups, so a failure is still shown (and not mailed again) after a
+// restart. It does not match the backup file pattern, so it is never listed,
+// served, deleted from the page or pruned.
+export const BACKUP_STATUS_FILE_NAME = "excalidash-backup-status.json";
+
+type StoredBackupStatus = {
+  lastScheduledRun: BackupRun | null;
+  streak: BackupFailureStreak;
+};
+
+const isBackupRun = (value: unknown): value is BackupRun => {
+  if (typeof value !== "object" || value === null) return false;
+  const run = value as Record<string, unknown>;
+  return (
+    typeof run.at === "string" &&
+    typeof run.ok === "boolean" &&
+    (run.trigger === "schedule" || run.trigger === "manual") &&
+    (run.file === null || typeof run.file === "string") &&
+    (run.error === null || typeof run.error === "string")
+  );
+};
+
+/** The stored status, or null when the text is not one this version wrote. */
+export const parseStoredBackupStatus = (
+  raw: string,
+): StoredBackupStatus | null => {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof data !== "object" || data === null) return null;
+  const { lastScheduledRun, streak } = data as Record<string, unknown>;
+  if (lastScheduledRun !== null && !isBackupRun(lastScheduledRun)) return null;
+  const { failures, notified } = (streak ?? {}) as Record<string, unknown>;
+  if (
+    typeof failures !== "number" ||
+    !Number.isInteger(failures) ||
+    failures < 0 ||
+    typeof notified !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    lastScheduledRun: lastScheduledRun as BackupRun | null,
+    streak: { failures, notified },
+  };
 };
 
 export const DEFAULT_BACKUP_SCHEDULE = "0 3 * * *";
@@ -127,6 +186,13 @@ type BackupManagerOptions = {
   databaseUrl?: string;
   backupDir: string;
   env: BackupEnvDefaults;
+  /** Fork: makes the copy; the tests replace it. */
+  createBackup?: typeof createSqliteBackup;
+  /**
+   * Fork: tells the admins that a scheduled backup failed. Defaults to an
+   * email through the configured mail transport.
+   */
+  notifyFailure?: BackupFailureNotifier;
 };
 
 export const createBackupManager = (options: BackupManagerOptions) => {
@@ -137,6 +203,74 @@ export const createBackupManager = (options: BackupManagerOptions) => {
   let lastRunKey: string | null = null;
   let running = false;
   let lastRun: BackupRun | null = null;
+  // Fork: the last run the schedule started, and the failures in a row.
+  let lastScheduledRun: BackupRun | null = null;
+  let failureStreak: BackupFailureStreak = NO_BACKUP_FAILURES;
+  let storedStatusLoaded = false;
+  const createBackup = options.createBackup ?? createSqliteBackup;
+  const notifyFailure =
+    options.notifyFailure ?? createDefaultBackupFailureNotifier(options.prisma);
+  const statusFilePath = path.join(options.backupDir, BACKUP_STATUS_FILE_NAME);
+
+  const loadStoredStatus = async () => {
+    if (storedStatusLoaded) return;
+    storedStatusLoaded = true;
+    try {
+      const stored = parseStoredBackupStatus(
+        await fs.promises.readFile(statusFilePath, "utf8"),
+      );
+      // A run of this process is newer than anything on disk.
+      if (stored && !lastScheduledRun) {
+        lastScheduledRun = stored.lastScheduledRun;
+        failureStreak = stored.streak;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        console.error("[backup] Could not read the backup status:", error);
+      }
+    }
+  };
+
+  // Best effort: the disk that fails the backup may fail this too, and the
+  // status in memory is still served.
+  const saveStoredStatus = async () => {
+    try {
+      await fs.promises.mkdir(options.backupDir, {
+        recursive: true,
+        mode: 0o700,
+      });
+      const temporary = `${statusFilePath}.tmp`;
+      const status: StoredBackupStatus = {
+        lastScheduledRun,
+        streak: failureStreak,
+      };
+      await fs.promises.writeFile(temporary, JSON.stringify(status), {
+        mode: 0o600,
+      });
+      await fs.promises.rename(temporary, statusFilePath);
+    } catch (error) {
+      console.error("[backup] Could not save the backup status:", error);
+    }
+  };
+
+  const recordScheduledRun = async (result: BackupRun) => {
+    await loadStoredStatus();
+    lastScheduledRun = result;
+    const next = advanceBackupFailureStreak(failureStreak, result.ok);
+    failureStreak = next.streak;
+    if (next.notify) {
+      try {
+        const delivered = await notifyFailure({
+          at: result.at,
+          error: result.error ?? "Backup failed",
+        });
+        if (delivered) failureStreak = markBackupFailureNotified(failureStreak);
+      } catch (error) {
+        console.error("[backup] Could not send the failure notice:", error);
+      }
+    }
+    await saveStoredStatus();
+  };
 
   const applySettings = (next: BackupSettings) => {
     settings = next;
@@ -175,7 +309,7 @@ export const createBackupManager = (options: BackupManagerOptions) => {
     running = true;
     const at = new Date().toISOString();
     try {
-      const target = await createSqliteBackup({
+      const target = await createBackup({
         prisma: options.prisma,
         databaseUrl: options.databaseUrl,
         backupDir: options.backupDir,
@@ -200,7 +334,11 @@ export const createBackupManager = (options: BackupManagerOptions) => {
     } finally {
       running = false;
     }
-    return lastRun;
+    const result = lastRun;
+    // Fork: only the schedule's own runs count; "Back up now" answers the
+    // admin who clicked it directly.
+    if (trigger === "schedule") await recordScheduledRun(result);
+    return result;
   };
 
   const tick = async () => {
@@ -215,6 +353,7 @@ export const createBackupManager = (options: BackupManagerOptions) => {
 
   const start = async () => {
     await loadSettings();
+    if (supported) await loadStoredStatus();
     if (!supported) {
       if (settings.enabled) {
         console.warn(
@@ -291,6 +430,7 @@ export const createBackupManager = (options: BackupManagerOptions) => {
 
   const getStatus = async () => {
     const now = new Date();
+    if (supported) await loadStoredStatus();
     return {
       supported,
       config: settings,
@@ -304,6 +444,10 @@ export const createBackupManager = (options: BackupManagerOptions) => {
           : null,
       running,
       lastRun,
+      // Fork: additions for the failure banner of the admin page.
+      lastScheduledRun,
+      scheduledFailureStreak: failureStreak.failures,
+      scheduledFailureNotified: failureStreak.notified,
       backups: supported ? await listBackups() : [],
     };
   };
@@ -314,6 +458,8 @@ export const createBackupManager = (options: BackupManagerOptions) => {
     stop,
     loadSettings,
     runNow: () => run("manual"),
+    /** What the timer does when the schedule is due. */
+    runScheduled: () => run("schedule"),
     isRunning: () => running,
     getStatus,
     resolveBackupPath,

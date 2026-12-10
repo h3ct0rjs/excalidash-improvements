@@ -16,16 +16,33 @@ export type PresentationScene = {
 export const renderSlideSvg = async (
   scene: PresentationScene,
   frameId: string,
-  options: { dark: boolean; animated: boolean; inlineFonts?: boolean },
+  options: {
+    dark: boolean;
+    animated: boolean;
+    inlineFonts?: boolean;
+    /**
+     * Fork: draws only these elements of the slide (step-by-step reveal).
+     * The frame is always there, so the picture keeps its size and place.
+     */
+    only?: readonly string[];
+    /** False leaves the canvas colour out: a layer over another one. */
+    background?: boolean;
+  },
 ): Promise<SVGSVGElement> => {
   const frame = scene.elements.find((element) => element.id === frameId);
   if (!frame) throw new Error("This slide no longer exists");
   const { exportToSvg } = await import("@excalidraw/excalidraw");
+  const only = options.only ? new Set(options.only) : null;
+  const shown = slideElements(scene.elements, frameId);
   const svg = await exportToSvg({
-    elements: slideElements(scene.elements, frameId) as any,
+    elements: (only
+      ? shown.filter(
+          (element) => element.id === frameId || only.has(element.id),
+        )
+      : shown) as any,
     appState: {
       ...scene.appState,
-      exportBackground: true,
+      exportBackground: options.background !== false,
       exportEmbedScene: false,
       exportWithDarkMode: options.dark,
       viewBackgroundColor: scene.appState.viewBackgroundColor || "#ffffff",

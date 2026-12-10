@@ -18,6 +18,10 @@ export type SlideElement = {
   frameId?: string | null;
   version?: number;
   customData?: Record<string, unknown> | null;
+  /** Fork: read by the step-by-step reveal (`reveal.ts`). */
+  groupIds?: readonly string[];
+  containerId?: string | null;
+  points?: readonly (readonly number[])[];
 };
 
 export type Slide = {
@@ -57,6 +61,21 @@ export const withSlideNotes = (
   return hasSlideNotes(next) ? { ...rest, slideNotes: next } : rest;
 };
 
+/**
+ * Fork: what the notes field shows when the frame's notes change under it.
+ * `dirty` says the user typed something the frame does not hold yet. A field
+ * without such typing takes the new notes, focused or not; one with it keeps
+ * its text, and is clean again once the frame holds that text.
+ */
+export const adoptStoredNotes = (
+  field: { draft: string; dirty: boolean },
+  stored: string,
+) => {
+  const written = hasSlideNotes(field.draft) ? field.draft : "";
+  if (stored === written) return { draft: field.draft, dirty: false };
+  return field.dirty ? field : { draft: stored, dirty: false };
+};
+
 /** Time since the presenter's timer started: `m:ss`, or `h:mm:ss`. */
 export const formatElapsed = (milliseconds: number) => {
   const total = Math.max(0, Math.floor((milliseconds || 0) / 1000));
@@ -78,7 +97,9 @@ const storedOrder = (frame: SlideElement) => {
  * order stays a proper one (comparing tops pairwise with a tolerance is not).
  */
 const ROW_HEIGHT = 40;
-const row = (frame: SlideElement) => Math.round(frame.y / ROW_HEIGHT);
+/** The row a top edge falls in; shared with the order of reveal steps. */
+export const readingRow = (y: number) => Math.round(y / ROW_HEIGHT);
+const row = (frame: SlideElement) => readingRow(frame.y);
 
 const compareFrames = (a: SlideElement, b: SlideElement) => {
   const orderA = storedOrder(a);
@@ -201,6 +222,49 @@ export const duplicateSlideOrderChanges = (
   }
   if (moved.length === 0) return new Map<string, number>();
   return slideOrderChanges(elements, [...kept, ...moved]);
+};
+
+// Fork: "Add slide" in the panel.
+export const NEW_SLIDE_WIDTH = 1280;
+export const NEW_SLIDE_HEIGHT = 720;
+export const NEW_SLIDE_GAP = 80;
+
+type Box = { x: number; y: number; width: number; height: number };
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width &&
+  b.x < a.x + a.width &&
+  a.y < b.y + b.height &&
+  b.y < a.y + a.height;
+
+/**
+ * Where a slide added from the panel goes: right of the last slide of the
+ * deck, with its size (16:9 when the deck is empty, at `origin`). A frame
+ * that is already there pushes it further right, so frames never overlap.
+ */
+export const nextSlidePlacement = (
+  elements: readonly SlideElement[],
+  origin: { x: number; y: number } = { x: 0, y: 0 },
+): Box => {
+  const frames = getSlides(elements).map((slide) => slide.frame);
+  const last = frames[frames.length - 1];
+  const size = (value: number | undefined, fallback: number) =>
+    value !== undefined && Number.isFinite(value) && value > 0
+      ? value
+      : fallback;
+  const box = {
+    x: last ? last.x + size(last.width, 0) + NEW_SLIDE_GAP : origin.x,
+    y: last ? last.y : origin.y,
+    width: size(last?.width, NEW_SLIDE_WIDTH),
+    height: size(last?.height, NEW_SLIDE_HEIGHT),
+  };
+  for (let pass = 0; pass <= frames.length; pass += 1) {
+    const blocking = frames.filter((frame) => overlaps(box, frame));
+    if (blocking.length === 0) break;
+    box.x =
+      Math.max(...blocking.map((frame) => frame.x + frame.width)) +
+      NEW_SLIDE_GAP;
+  }
+  return box;
 };
 
 export type PresentationLink = {

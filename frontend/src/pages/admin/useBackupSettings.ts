@@ -10,6 +10,14 @@ import {
 
 export type BackupFile = { name: string; size: number; createdAt: string };
 
+export type BackupRun = {
+  at: string;
+  ok: boolean;
+  trigger: "schedule" | "manual";
+  file: string | null;
+  error: string | null;
+};
+
 export type BackupStatus = {
   supported: boolean;
   config: {
@@ -23,13 +31,14 @@ export type BackupStatus = {
   serverTimeZone: string;
   nextRunAt: string | null;
   running: boolean;
-  lastRun: {
-    at: string;
-    ok: boolean;
-    trigger: "schedule" | "manual";
-    file: string | null;
-    error: string | null;
-  } | null;
+  lastRun: BackupRun | null;
+  /**
+   * The last run the schedule itself started, how many of them failed in a
+   * row, and whether the admins were mailed about it. Absent on older servers.
+   */
+  lastScheduledRun?: BackupRun | null;
+  scheduledFailureStreak?: number;
+  scheduledFailureNotified?: boolean;
   backups: BackupFile[];
 };
 

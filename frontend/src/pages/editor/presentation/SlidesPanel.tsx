@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Link2,
   Play,
+  Plus,
   Presentation,
   Printer,
   StickyNote,
@@ -12,8 +13,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import clsx from "clsx";
-import { notesSaverFor } from "./notesSaver";
+import {
+  flushPendingNotes,
+  notesSaverFor,
+  panelActionsFor,
+} from "./notesSaver";
 import { printDeck } from "./printDeck";
+import { isRevealSlide } from "./reveal";
 import { SlideNotesEditor } from "./SlideNotesEditor";
 import { SlideSvg } from "./SlideSvg";
 import { getSlides, hasSlideNotes, moveItem, presentationLink } from "./slides";
@@ -141,10 +147,13 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
 
   // Fork: speaker notes are written by the hook that owns the editor.
   const saveNotes = canEdit ? notesSaverFor(getScene) : null;
+  // Fork: so are the reveal of a slide and "Add slide".
+  const actions = canEdit ? panelActionsFor(getScene) : null;
 
   // Fork: "Print / save as PDF". The deck is read from the canvas as it is
   // now, like a presentation is when it starts.
   const printSlides = async () => {
+    flushPendingNotes();
     const scene = getScene();
     if (!scene || printing) return;
     setPrinting(true);
@@ -343,6 +352,23 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
                     ) : null}
                   </div>
                 </div>
+                {actions ? (
+                  <label
+                    className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-neutral-300"
+                    title="While presenting, show this slide's elements one at a time"
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-3.5 w-3.5 accent-indigo-500"
+                      checked={isRevealSlide(slide.frame)}
+                      onChange={(event) =>
+                        actions.setReveal(slide.id, event.target.checked)
+                      }
+                      aria-label={`Reveal ${slide.title} step by step`}
+                    />
+                    Reveal step by step
+                  </label>
+                ) : null}
                 {saveNotes && notesOpen === slide.id ? (
                   <SlideNotesEditor
                     slideId={slide.id}
@@ -355,18 +381,31 @@ export const SlidesPanel: React.FC<SlidesPanelProps> = ({
             ))}
           </ol>
         )}
-        {slides.length > 0 ? (
-          <div className="flex justify-end border-t-2 border-slate-100 px-3 py-2 dark:border-neutral-800">
-            <button
-              type="button"
-              className="ui-button-secondary px-3 py-1.5 text-sm"
-              disabled={printing}
-              onClick={() => void printSlides()}
-              title="One page per slide; choose Save as PDF in the print dialog"
-            >
-              <Printer size={14} />
-              {printing ? "Preparing…" : "Print / save as PDF"}
-            </button>
+        {slides.length > 0 || actions ? (
+          <div className="flex items-center justify-end gap-2 border-t-2 border-slate-100 px-3 py-2 dark:border-neutral-800">
+            {actions ? (
+              <button
+                type="button"
+                className="ui-button-secondary mr-auto px-3 py-1.5 text-sm"
+                onClick={actions.addSlide}
+                title="A new empty slide after the last one"
+              >
+                <Plus size={14} />
+                Add slide
+              </button>
+            ) : null}
+            {slides.length > 0 ? (
+              <button
+                type="button"
+                className="ui-button-secondary px-3 py-1.5 text-sm"
+                disabled={printing}
+                onClick={() => void printSlides()}
+                title="One page per slide; choose Save as PDF in the print dialog"
+              >
+                <Printer size={14} />
+                {printing ? "Preparing…" : "Print / save as PDF"}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

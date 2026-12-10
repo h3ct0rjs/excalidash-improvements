@@ -9,6 +9,13 @@ export type BatchExportFormat = "excalidraw" | "png" | "svg";
 /** More than this is refused: every drawing is held in memory for the zip. */
 export const BATCH_EXPORT_LIMIT = 200;
 
+/**
+ * The files are collected in memory before they are zipped, so the export
+ * also stops at this many bytes of files. The drawings after that point are
+ * left out and listed in `failed.txt`.
+ */
+export const BATCH_EXPORT_MAX_BYTES = 300 * 1024 * 1024;
+
 export const FAILED_REPORT_NAME = "failed.txt";
 
 // File systems limit a name to 255 bytes; this leaves room for " (12).excalidraw".
@@ -121,7 +128,22 @@ export const buildExcalidrawDocument = (
   files,
 });
 
-export type BatchExportFailure = { id: string; name: string; reason: string };
+export type BatchExportFailure = {
+  id: string;
+  name: string;
+  reason: string;
+  /** Not tried: the export had reached its size limit. */
+  skipped?: boolean;
+};
+
+/** Bytes an entry takes in memory before it is zipped. */
+export const entryByteLength = (data: string | Uint8Array): number =>
+  typeof data === "string" ? utf8Length(data) : data.byteLength;
+
+const megabytes = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MB`;
+
+export const sizeLimitReason = (maxBytes: number): string =>
+  `left out: the export reached its size limit of ${megabytes(maxBytes)}`;
 
 /** The text of `failed.txt`: one line per drawing that is not in the zip. */
 export const buildFailedReport = (
@@ -143,8 +165,13 @@ export type BatchExportTarget = { id: string; name: string };
 
 export type BatchExportResult = {
   entries: BatchExportEntry[];
+  /** Drawings that are not in the zip: failed, or skipped for the size limit. */
   failures: BatchExportFailure[];
   cancelled: boolean;
+  /** Bytes of the drawings' files, without `failed.txt`. */
+  totalBytes?: number;
+  /** The size limit the export stopped at, when it did. */
+  sizeLimitBytes?: number;
 };
 
 type CollectBatchExportOptions = {
@@ -159,6 +186,8 @@ type CollectBatchExportOptions = {
   signal?: AbortSignal;
   /** Called before each drawing with the number already handled. */
   onProgress?: (done: number, total: number) => void;
+  /** Defaults to BATCH_EXPORT_MAX_BYTES. */
+  maxBytes?: number;
 };
 
 const failureReason = (error: unknown): string => {
@@ -173,6 +202,10 @@ const failureReason = (error: unknown): string => {
  * Exports the drawings one after the other. A drawing that fails is recorded
  * and the rest still run; `failed.txt` is added when there is at least one
  * failure and at least one file. Stops early when `signal` aborts.
+ *
+ * Once the files collected so far are larger than `maxBytes`, the remaining
+ * drawings are not loaded: they are recorded as skipped. The drawing that
+ * crosses the limit is kept, so a single large drawing can always be exported.
  */
 export const collectBatchExport = async ({
   drawings,
@@ -180,19 +213,35 @@ export const collectBatchExport = async ({
   exportDrawing,
   signal,
   onProgress,
+  maxBytes = BATCH_EXPORT_MAX_BYTES,
 }: CollectBatchExportOptions): Promise<BatchExportResult> => {
   const allocate = createFileNameAllocator();
   const entries: BatchExportEntry[] = [];
   const failures: BatchExportFailure[] = [];
   const total = drawings.length;
+  let totalBytes = 0;
+  let sizeLimitBytes: number | undefined;
   for (let index = 0; index < total; index++) {
     if (signal?.aborted) return { entries, failures, cancelled: true };
+    if (totalBytes > maxBytes) {
+      sizeLimitBytes = maxBytes;
+      for (const skipped of drawings.slice(index)) {
+        failures.push({
+          id: skipped.id,
+          name: skipped.name,
+          reason: sizeLimitReason(maxBytes),
+          skipped: true,
+        });
+      }
+      break;
+    }
     onProgress?.(index, total);
     const target = drawings[index];
     try {
       const data = await exportDrawing(target, format, signal);
       if (signal?.aborted) return { entries, failures, cancelled: true };
       entries.push({ name: allocate(target.name, format), data });
+      totalBytes += entryByteLength(data);
     } catch (error) {
       if (signal?.aborted) return { entries, failures, cancelled: true };
       failures.push({
@@ -209,7 +258,7 @@ export const collectBatchExport = async ({
       data: buildFailedReport(failures),
     });
   }
-  return { entries, failures, cancelled: false };
+  return { entries, failures, cancelled: false, totalBytes, sizeLimitBytes };
 };
 
 /** Packs the entries into one zip, in the given order. */
@@ -235,17 +284,31 @@ export const batchExportSummary = (
   total: number,
 ): string | null => {
   if (result.cancelled) return "Export cancelled";
-  const failed = result.failures.length;
-  if (failed === 0) return null;
+  const skipped = result.failures.filter((failure) => failure.skipped);
+  const failures = result.failures.filter((failure) => !failure.skipped);
+  const failed = failures.length;
+  if (failed === 0 && skipped.length === 0) return null;
   if (failed === total) {
     return total === 1
-      ? `Could not export "${result.failures[0].name}"`
+      ? `Could not export "${failures[0].name}"`
       : `Could not export any of the ${total} drawings`;
   }
-  const names = result.failures
-    .slice(0, 3)
-    .map((failure) => `"${failure.name}"`)
-    .join(", ");
-  const more = failed > 3 ? ` and ${failed - 3} more` : "";
-  return `Exported ${total - failed} of ${total} drawings. Failed: ${names}${more} (listed in ${FAILED_REPORT_NAME})`;
+  const exported = total - result.failures.length;
+  const parts = [`Exported ${exported} of ${total} drawings.`];
+  if (skipped.length > 0) {
+    parts.push(
+      `The export stopped at its size limit of ${megabytes(result.sizeLimitBytes ?? BATCH_EXPORT_MAX_BYTES)}: ${skipped.length} ${skipped.length === 1 ? "drawing was" : "drawings were"} left out. Export the rest separately.`,
+    );
+  }
+  if (failed > 0) {
+    const names = failures
+      .slice(0, 3)
+      .map((failure) => `"${failure.name}"`)
+      .join(", ");
+    const more = failed > 3 ? ` and ${failed - 3} more` : "";
+    parts.push(`Failed: ${names}${more}.`);
+  }
+  // Without a file there is no zip, and so no report in it.
+  if (exported > 0) parts.push(`See ${FAILED_REPORT_NAME} in the zip.`);
+  return parts.join(" ");
 };

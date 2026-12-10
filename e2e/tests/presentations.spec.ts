@@ -580,4 +580,213 @@ test.describe("Presentations", () => {
       await deleteDrawing(request, drawing.id);
     }
   });
+
+  // Fork: a slide whose frame has `customData.slideReveal` shows its
+  // elements one at a time.
+  test("a slide with reveal shows its elements step by step", async ({
+    page,
+    request,
+  }) => {
+    const elements = [
+      { ...frame("intro", "Intro", 0), customData: { slideReveal: true } },
+      box("intro-left", "intro", 0, "#ffc9c9"),
+      // Side by side with the first one: 100..400 and 450..750.
+      box("intro-right", "intro", 350, "#b2f2bb"),
+      frame("middle", "Middle", 1000),
+      box("middle-box", "middle", 1000, "#a5d8ff"),
+    ];
+    const drawing = await createDrawing(request, {
+      name: `DeckReveal_${Date.now()}`,
+      elements,
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}?present=1`);
+      const show = page.getByRole("dialog", { name: "Presentation" });
+      const counter = show.getByTestId("slide-counter");
+      const stage = show.getByTestId("presentation-stage");
+      await expect(counter).toHaveText("1 / 2");
+      await expect(stage).toHaveAttribute("data-reveal-step", "1/2");
+      await expect(show.getByTestId("reveal-steps")).toBeVisible();
+      await expect(show.getByRole("img", { name: "Intro" })).toBeVisible();
+      // The background and the first box; the second is not drawn yet.
+      await expect(
+        show.getByRole("img", { name: "Intro" }).locator("svg"),
+      ).toHaveCount(2);
+
+      await page.keyboard.press("ArrowRight");
+      await expect(counter).toHaveText("1 / 2");
+      await expect(stage).toHaveAttribute("data-reveal-step", "2/2");
+      await expect(
+        show.getByRole("img", { name: "Intro" }).locator("svg"),
+      ).toHaveCount(3);
+
+      await page.keyboard.press("ArrowRight");
+      await expect(counter).toHaveText("2 / 2");
+      // A slide without reveal has no steps.
+      await expect(stage).not.toHaveAttribute("data-reveal-step", /.*/);
+      await expect(show.getByTestId("reveal-steps")).toHaveCount(0);
+      await expect(
+        show.getByRole("button", { name: "Next slide" }),
+      ).toBeDisabled();
+
+      // Back into the slide: everything is there.
+      await page.keyboard.press("ArrowLeft");
+      await expect(counter).toHaveText("1 / 2");
+      await expect(stage).toHaveAttribute("data-reveal-step", "2/2");
+      await page.keyboard.press("ArrowLeft");
+      await expect(counter).toHaveText("1 / 2");
+      await expect(stage).toHaveAttribute("data-reveal-step", "1/2");
+      await expect(
+        show.getByRole("button", { name: "Previous slide" }),
+      ).toBeDisabled();
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("the reveal of a slide is turned on in the panel and saved", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `DeckRevealToggle_${Date.now()}`,
+      elements: deck(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      const panel = await openSlides(page);
+      const toggle = panel.getByRole("checkbox", {
+        name: "Reveal Middle step by step",
+      });
+      await expect(toggle).not.toBeChecked();
+      await toggle.check();
+      await expect(toggle).toBeChecked();
+      await expect
+        .poll(
+          async () => {
+            const saved = await getDrawing(request, drawing.id);
+            const middle = (
+              saved.elements as {
+                id: string;
+                customData?: { slideReveal?: boolean };
+              }[]
+            ).find((element) => element.id === "middle");
+            return middle?.customData?.slideReveal;
+          },
+          { timeout: 20000 },
+        )
+        .toBe(true);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("Add slide appends an empty frame to the deck", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `DeckAdd_${Date.now()}`,
+      elements: deck(),
+    });
+    type SavedFrame = {
+      id: string;
+      type: string;
+      isDeleted?: boolean;
+      x: number;
+      width: number;
+      height: number;
+      name?: string | null;
+      customData?: { slideOrder?: number };
+    };
+    const savedFrames = async () =>
+      ((await getDrawing(request, drawing.id)).elements as SavedFrame[]).filter(
+        (element) => element.type === "frame" && !element.isDeleted,
+      );
+    try {
+      await page.goto(`/editor/${drawing.id}`);
+      const panel = await openSlides(page);
+      await expect(panel.getByTestId("slide-row")).toHaveCount(3);
+
+      await panel.getByRole("button", { name: "Add slide" }).click();
+      await expect(panel.getByTestId("slide-row")).toHaveCount(4);
+      // The panel stays open, and the new slide is the last one.
+      await expect(panel).toBeVisible();
+      expect(await slideTitles(page)).toEqual([
+        "Intro",
+        "Middle",
+        "Slide 3",
+        "Slide 4",
+      ]);
+
+      await expect
+        .poll(async () => (await savedFrames()).length, { timeout: 20000 })
+        .toBe(4);
+      const added = (await savedFrames()).find(
+        (element) => !["intro", "middle", "unnamed"].includes(element.id),
+      );
+      // Right of the last slide (2000..2800), with its size and no name.
+      expect(added).toMatchObject({ x: 2880, width: 800, height: 450 });
+      expect(added?.name ?? null).toBeNull();
+      expect(added?.customData?.slideOrder).toBe(3);
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
+
+  test("the deck follows edits made while presenting", async ({
+    page,
+    request,
+  }) => {
+    const drawing = await createDrawing(request, {
+      name: `DeckLive_${Date.now()}`,
+      elements: deck(),
+    });
+    try {
+      await page.goto(`/editor/${drawing.id}?present=1&slide=2`);
+      const show = page.getByRole("dialog", { name: "Presentation" });
+      const counter = show.getByTestId("slide-counter");
+      await expect(counter).toHaveText("2 / 3");
+      await expect(show.getByRole("img", { name: "Middle" })).toBeVisible();
+
+      await page.waitForFunction(() =>
+        Boolean((window as any).__EXCALIDASH_EXCALIDRAW_API__),
+      );
+      // A frame left of everything: it becomes the first slide.
+      await page.evaluate(
+        (added) => {
+          const api = (window as any).__EXCALIDASH_EXCALIDRAW_API__;
+          api.updateScene({
+            elements: [...api.getSceneElementsIncludingDeleted(), added],
+          });
+        },
+        frame("live", "Live", -1000),
+      );
+
+      // One more slide, and the one on screen is still "Middle".
+      await expect(counter).toHaveText("3 / 4");
+      await expect(show.getByRole("img", { name: "Middle" })).toBeVisible();
+      await page.keyboard.press("Home");
+      await expect(counter).toHaveText("1 / 4");
+      await expect(show.getByRole("img", { name: "Live" })).toBeVisible();
+
+      // Deleting the slide on screen shows the one that takes its place.
+      await page.evaluate(() => {
+        const api = (window as any).__EXCALIDASH_EXCALIDRAW_API__;
+        api.updateScene({
+          elements: api
+            .getSceneElementsIncludingDeleted()
+            .map((element: { id: string; version: number }) =>
+              element.id === "live"
+                ? { ...element, isDeleted: true, version: element.version + 1 }
+                : element,
+            ),
+        });
+      });
+      await expect(counter).toHaveText("1 / 3");
+      await expect(show.getByRole("img", { name: "Intro" })).toBeVisible();
+    } finally {
+      await deleteDrawing(request, drawing.id);
+    }
+  });
 });

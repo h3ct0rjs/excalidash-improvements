@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { SLIDE_NOTES_MAX, normalizeSlideNotes } from "./slides";
+import {
+  SLIDE_NOTES_MAX,
+  adoptStoredNotes,
+  normalizeSlideNotes,
+} from "./slides";
+import { registerNotesFlusher } from "./notesSaver";
 import type { SaveSlideNotes } from "./notesSaver";
 
 // Fork: the speaker notes of one slide, edited under its row in the Slides
@@ -24,12 +29,16 @@ export const SlideNotesEditor: React.FC<SlideNotesEditorProps> = ({
 }) => {
   const [draft, setDraft] = useState(stored);
   const [seenStored, setSeenStored] = useState(stored);
-  const [editing, setEditing] = useState(false);
-  // Someone else changed the notes: show that, unless the user is typing,
-  // whose next save wins.
+  // Fork: the user typed something the frame does not hold yet.
+  const [dirty, setDirty] = useState(false);
+  // Someone else changed the notes: show that, also in a focused field, so
+  // the next key does not write old text over them. Only typing that is not
+  // in the frame yet stays, and its save wins.
   if (stored !== seenStored) {
     setSeenStored(stored);
-    if (!editing) setDraft(stored);
+    const next = adoptStoredNotes({ draft, dirty }, stored);
+    if (next.draft !== draft) setDraft(next.draft);
+    if (next.dirty !== dirty) setDirty(next.dirty);
   }
 
   /** What was typed and not written yet, with its timer. */
@@ -61,6 +70,7 @@ export const SlideNotesEditor: React.FC<SlideNotesEditorProps> = ({
   const type = (value: string) => {
     const text = normalizeSlideNotes(value);
     setDraft(text);
+    setDirty(true);
     if (pendingRef.current) clearTimeout(pendingRef.current.timer);
     pendingRef.current = {
       text,
@@ -79,6 +89,23 @@ export const SlideNotesEditor: React.FC<SlideNotesEditorProps> = ({
   }, [draft]);
   useEffect(() => () => commit(lastDraftRef.current), [commit]);
 
+  // Fork: what was typed in the last moment is written when the page is
+  // hidden or left, and when something asks for it (Present does).
+  useEffect(() => {
+    const flush = () => commit();
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    const unregister = registerNotesFlusher(flush);
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      unregister();
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, [commit]);
+
   return (
     <textarea
       className="ui-input min-h-[4.5rem] w-full resize-y px-2 py-1.5 text-sm"
@@ -89,9 +116,8 @@ export const SlideNotesEditor: React.FC<SlideNotesEditorProps> = ({
       aria-label={`Speaker notes for ${title}`}
       data-testid="slide-notes"
       onChange={(event) => type(event.target.value)}
-      onFocus={() => setEditing(true)}
       onBlur={() => {
-        setEditing(false);
+        setDirty(false);
         commit(draft);
       }}
       // Keys typed here are text, not shortcuts of the page.

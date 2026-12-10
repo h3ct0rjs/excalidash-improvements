@@ -125,6 +125,8 @@ type DrawingQueryOptions = {
    * found that way carry a `contentMatch` snippet. Older servers ignore it.
    */
   searchContent?: boolean;
+  /** Fork: cancels the request (it then rejects with a cancellation error). */
+  signal?: AbortSignal;
 };
 
 export const buildDrawingParams = (
@@ -168,6 +170,7 @@ export async function getDrawings(
     params.includeData = "true";
     const response = await api.get<PaginatedDrawings<Drawing>>("/drawings", {
       params,
+      signal: options.signal,
     });
     return {
       ...response.data,
@@ -176,7 +179,7 @@ export async function getDrawings(
   }
   const response = await api.get<PaginatedDrawings<DrawingSummary>>(
     "/drawings",
-    { params },
+    { params, signal: options?.signal },
   );
   return {
     ...response.data,
@@ -191,7 +194,7 @@ export async function getSharedDrawings(
   const params = buildDrawingParams(search, undefined, options);
   const response = await api.get<PaginatedDrawings<DrawingSummary>>(
     "/drawings/shared",
-    { params },
+    { params, signal: options?.signal },
   );
   return {
     ...response.data,

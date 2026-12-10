@@ -13,6 +13,11 @@ type SlideSvgProps = {
   inlineFonts?: boolean;
   className?: string;
   label: string;
+  /**
+   * Fork: only these elements of the slide (a step of a reveal). The caller
+   * keeps the array the same while its content is, or changes `revision`.
+   */
+  only?: readonly string[];
 };
 
 /** Draws one slide into a box. A new node each time, so animations restart. */
@@ -25,16 +30,25 @@ export const SlideSvg: React.FC<SlideSvgProps> = ({
   inlineFonts = false,
   className,
   label,
+  only,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // The list is compared by content: callers build it anew when they draw.
+  const onlyKey = only ? only.join("\n") : null;
   useEffect(() => {
+    const only = onlyKey === null ? undefined : onlyKey.split("\n");
     const scene = getScene();
     if (!scene) return;
     let active = true;
     setError(null);
-    renderSlideSvg(scene, frameId, { dark, animated, inlineFonts }).then(
+    renderSlideSvg(scene, frameId, {
+      dark,
+      animated,
+      inlineFonts,
+      only,
+    }).then(
       (svg) => {
         if (active) hostRef.current?.replaceChildren(svg);
       },
@@ -45,7 +59,7 @@ export const SlideSvg: React.FC<SlideSvgProps> = ({
     return () => {
       active = false;
     };
-  }, [getScene, frameId, revision, dark, animated, inlineFonts]);
+  }, [getScene, frameId, revision, dark, animated, inlineFonts, onlyKey]);
 
   return (
     <div className={className} role="img" aria-label={label}>

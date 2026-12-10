@@ -1,14 +1,22 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "../generated/client";
 import {
   buildContentSnippet,
   contentPrefilterFragment,
+  CONTENT_SEARCH_MAX_BYTES,
   CONTENT_SEARCH_MAX_CANDIDATES,
   CONTENT_SNIPPET_MAX,
   findContentMatch,
   resolveContentSearchTerm,
   scanContentMatches,
 } from "../routes/dashboard/drawingContentSearch";
+import {
+  CONTENT_SEARCH_RATE_LIMIT_MAX,
+  CONTENT_SEARCH_RATE_LIMITED_CODE,
+  contentSearchRateLimiter,
+  contentSearchRateLimitKey,
+  createContentSearchRateLimiter,
+} from "../routes/dashboard/contentSearchRateLimit";
 import { getTestPrisma, setupTestDb } from "./testUtils";
 import {
   createForkSession,
@@ -64,12 +72,68 @@ describe("content search helpers", () => {
     expect(resolveContentSearchTerm("1", "a".repeat(101))).toBeNull();
   });
 
+  it("refuses a term with fewer than two searchable characters", () => {
+    for (const term of ["__", "%%", "_%", "a%", "\\_\\", "% _", "_ñ_"]) {
+      expect(resolveContentSearchTerm("1", term)).toBeNull();
+    }
+    expect(resolveContentSearchTerm("1", "a_b")).toBe("a_b");
+    expect(resolveContentSearchTerm("1", "ñú")).toBe("ñú");
+    expect(resolveContentSearchTerm("1", "id")).toBe("id");
+  });
+
   it("keeps LIKE wildcards and backslashes out of the prefilter", () => {
     expect(contentPrefilterFragment("budget")).toBe("budget");
-    expect(contentPrefilterFragment("100% done")).toBe(" done");
+    expect(contentPrefilterFragment("100% done")).toBe("done");
     expect(contentPrefilterFragment("snake_case_name")).toBe("snake");
-    expect(contentPrefilterFragment('say "hi"')).toBe("say ");
+    expect(contentPrefilterFragment('say "hi"')).toBe("say");
+    expect(contentPrefilterFragment("back\\slash")).toBe("slash");
     expect(contentPrefilterFragment("%_")).toBe("");
+  });
+
+  it("prefilters on a piece that is stored exactly as typed", () => {
+    // A space in the term may be a line break in the drawing.
+    expect(contentPrefilterFragment("quarterly budget")).toBe("quarterly");
+    expect(contentPrefilterFragment("tab\tseparated")).toBe("separated");
+    // SQLite's LIKE folds case for ASCII only: non-ASCII letters are left out.
+    expect(contentPrefilterFragment("Ñandú grande")).toBe("grande");
+    expect(contentPrefilterFragment("café")).toBe("caf");
+    expect(contentPrefilterFragment("ÉCOLE")).toBe("COLE");
+    // Nothing of two characters or more: no restriction, the caps still apply.
+    expect(contentPrefilterFragment("ñú")).toBe("");
+    expect(contentPrefilterFragment("日本語")).toBe("");
+    expect(contentPrefilterFragment("a b c")).toBe("");
+  });
+
+  it("matches text that is split over lines", () => {
+    const json = JSON.stringify([
+      textElement("quarterly\nbudget   review", { originalText: "" }),
+      frameElement("Road\tmap\r\n2027"),
+    ]);
+    expect(findContentMatch(json, "quarterly budget")).toBe(
+      "quarterly budget review",
+    );
+    expect(findContentMatch(json, "budget\nreview")).toBe(
+      "quarterly budget review",
+    );
+    expect(findContentMatch(json, "  budget    review ")).toBe(
+      "quarterly budget review",
+    );
+    expect(findContentMatch(json, "road map 2027")).toBe("Road map 2027");
+    expect(findContentMatch(json, "quarterlybudget")).toBeNull();
+  });
+
+  it("ignores case and composition for every script", () => {
+    const json = JSON.stringify([
+      textElement("ÑANDÚ Grande"),
+      textElement("Straße ΑΘΉΝΑ"),
+      // "é" stored decomposed: e + combining acute accent.
+      frameElement("Cafe\u0301 menu"),
+    ]);
+    expect(findContentMatch(json, "ñandú")).toBe("ÑANDÚ Grande");
+    expect(findContentMatch(json, "αθήνα")).toBe("Straße ΑΘΉΝΑ");
+    expect(findContentMatch(json, "STRASSE")).toBeNull();
+    expect(findContentMatch(json, "caf\u00e9 MENU")).toBe("Caf\u00e9 menu");
+    expect(findContentMatch(json, "CAFE\u0301")).toBe("Caf\u00e9 menu");
   });
 
   it("matches text, original text and frame names only", () => {
@@ -159,6 +223,159 @@ describe("content search helpers", () => {
     });
     expect(small.truncated).toBe(false);
   });
+
+  it("stops at the byte cap and says so", async () => {
+    const hit = JSON.stringify([textElement("hit")]);
+    const size = Buffer.byteLength(hit);
+    const all = ["d0", "d1", "d2", "d3", "d4"];
+    const result = await scanContentMatches({
+      term: "hit",
+      // Room for two documents and a half.
+      maxBytes: Math.floor(size * 2.5),
+      listCandidateIds: async (take) => all.slice(0, take),
+      loadElements: async (ids) => ids.map((id) => ({ id, elements: hit })),
+    });
+    expect(result.truncated).toBe(true);
+    expect([...result.matches.keys()]).toEqual(["d0", "d1"]);
+
+    const exact = await scanContentMatches({
+      term: "hit",
+      maxBytes: size * all.length,
+      listCandidateIds: async (take) => all.slice(0, take),
+      loadElements: async (ids) => ids.map((id) => ({ id, elements: hit })),
+    });
+    expect(exact.truncated).toBe(false);
+    expect(exact.matches.size).toBe(all.length);
+    expect(CONTENT_SEARCH_MAX_BYTES).toBe(4 * 1024 * 1024);
+  });
+
+  it("skips a document larger than the whole budget and goes on", async () => {
+    const small = JSON.stringify([textElement("hit")]);
+    const huge = JSON.stringify([textElement(`hit ${"x".repeat(5000)}`)]);
+    const result = await scanContentMatches({
+      term: "hit",
+      maxBytes: 1000,
+      listCandidateIds: async () => ["big", "after"],
+      // The database need not answer in the order asked.
+      loadElements: async () => [
+        { id: "after", elements: small },
+        { id: "big", elements: huge },
+      ],
+    });
+    expect(result.truncated).toBe(true);
+    expect([...result.matches.keys()]).toEqual(["after"]);
+  });
+
+  it("gives the event loop back while it scans", async () => {
+    const ids = Array.from({ length: 45 }, (_, i) => `d${i}`);
+    const hit = JSON.stringify([textElement("hit")]);
+    let otherWork = 0;
+    let finished = false;
+    // Stands for other requests: it only runs when the scan yields.
+    const tick = () => {
+      if (finished) return;
+      otherWork += 1;
+      setImmediate(tick);
+    };
+    setImmediate(tick);
+    const result = await scanContentMatches({
+      term: "hit",
+      listCandidateIds: async () => ids,
+      // Resolved promises only: without a yield nothing else would run.
+      loadElements: async (batch) => batch.map((id) => ({ id, elements: hit })),
+    });
+    finished = true;
+    expect(result.matches.size).toBe(ids.length);
+    // One yield every ten documents.
+    expect(otherWork).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("content search rate limit", () => {
+  const fakeResponse = () => {
+    const response: any = {
+      statusCode: 200,
+      body: undefined as unknown,
+      headers: {} as Record<string, unknown>,
+      headersSent: false,
+      writableEnded: false,
+      setHeader(name: string, value: unknown) {
+        response.headers[name.toLowerCase()] = value;
+        return response;
+      },
+      getHeader: (name: string) => response.headers[name.toLowerCase()],
+      status(code: number) {
+        response.statusCode = code;
+        return response;
+      },
+      send(body: unknown) {
+        response.body = body;
+        response.headersSent = true;
+        response.writableEnded = true;
+        return response;
+      },
+      json(body: unknown) {
+        return response.send(body);
+      },
+      on: () => response,
+      once: () => response,
+    };
+    return response;
+  };
+  const fakeRequest = (user: unknown, ip = "10.0.0.1"): any => ({
+    user,
+    ip,
+    socket: { remoteAddress: ip },
+    headers: {},
+    method: "GET",
+    app: { get: () => false },
+  });
+
+  it("keys by user, or by address when authentication is off", () => {
+    expect(
+      contentSearchRateLimitKey(
+        fakeRequest({ id: "u1", authCredentialType: "session" }),
+      ),
+    ).toBe("content-search:user:u1");
+    expect(
+      contentSearchRateLimitKey(
+        fakeRequest(
+          { id: "boot", authCredentialType: "bootstrap" },
+          "10.1.2.3",
+        ),
+      ),
+    ).toBe("content-search:ip:10.1.2.3");
+    expect(contentSearchRateLimitKey(fakeRequest(undefined, "10.9.9.9"))).toBe(
+      "content-search:ip:10.9.9.9",
+    );
+  });
+
+  it("answers 429 past the limit, for that user only", async () => {
+    const limiter = createContentSearchRateLimiter({ max: 3 });
+    const alice = { id: "alice", authCredentialType: "session" };
+    const bob = { id: "bob", authCredentialType: "session" };
+    for (let i = 0; i < 3; i += 1) {
+      expect(await limiter.consume(fakeRequest(alice), fakeResponse())).toBe(
+        true,
+      );
+    }
+    const refused = fakeResponse();
+    expect(await limiter.consume(fakeRequest(alice), refused)).toBe(false);
+    expect(refused.statusCode).toBe(429);
+    expect(refused.body).toMatchObject({
+      error: "Rate limit exceeded",
+      code: CONTENT_SEARCH_RATE_LIMITED_CODE,
+    });
+    expect(typeof refused.body.message).toBe("string");
+    // Another user, and the same user from another address, are not affected.
+    expect(await limiter.consume(fakeRequest(bob), fakeResponse())).toBe(true);
+    expect(
+      await limiter.consume(fakeRequest(bob, "10.0.0.2"), fakeResponse()),
+    ).toBe(true);
+    expect(
+      await limiter.consume(fakeRequest(alice, "10.0.0.2"), fakeResponse()),
+    ).toBe(false);
+  });
 });
 
 describe("Fork: search inside drawings", () => {
@@ -209,6 +426,15 @@ describe("Fork: search inside drawings", () => {
 
   afterAll(async () => {
     await prisma.$disconnect();
+  });
+
+  // Every test starts with a full search budget.
+  beforeEach(async () => {
+    for (const session of [owner, other]) {
+      await contentSearchRateLimiter.reset(
+        `content-search:user:${session.user.id}`,
+      );
+    }
   });
 
   it("matches by name only unless asked, and keeps the old response shape", async () => {
@@ -345,6 +571,143 @@ describe("Fork: search inside drawings", () => {
     const response = await list(owner, { search: "q", searchContent: "1" });
     expect(response.status).toBe(200);
     expect(response.body.contentSearchTruncated).toBeUndefined();
+  });
+
+  it("ignores the parameter for a term made of wildcards", async () => {
+    await createDrawing(owner.user.id, "Wildcards", [textElement("a__b %%")]);
+    for (const path of ["/drawings", "/drawings/shared"]) {
+      for (const term of ["__", "%%", "_%"]) {
+        const response = await list(
+          owner,
+          { search: term, searchContent: "1" },
+          path,
+        );
+        expect(response.status).toBe(200);
+        expect(response.body.contentSearchTruncated).toBeUndefined();
+        expect(
+          response.body.drawings.some((drawing: any) => drawing.contentMatch),
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("finds text split over lines and text in other scripts", async () => {
+    const word = uniqueWord();
+    const wrapped = await createDrawing(owner.user.id, "Wrapped", [
+      textElement(`${word} quarterly\nbudget`, { originalText: "" }),
+    ]);
+    const spanish = await createDrawing(owner.user.id, "Spanish", [
+      textElement(`${word} ÑANDÚ Área`),
+    ]);
+    const japanese = await createDrawing(owner.user.id, "Japanese", [
+      textElement("設計レビュー"),
+    ]);
+
+    const lines = await list(owner, {
+      search: `${word} quarterly budget`,
+      searchContent: "1",
+    });
+    expect(ids(lines)).toEqual([wrapped.id]);
+    expect(lines.body.drawings[0].contentMatch).toBe(
+      `${word} quarterly budget`,
+    );
+
+    // Lower case, where SQLite's own LIKE would not match "Ñ" or "Ú".
+    const accents = await list(owner, {
+      search: `${word} ñandú área`,
+      searchContent: "1",
+    });
+    expect(ids(accents)).toEqual([spanish.id]);
+    const accentsOnly = await list(owner, {
+      search: "ñandú",
+      searchContent: "1",
+    });
+    expect(ids(accentsOnly)).toContain(spanish.id);
+
+    // No ASCII piece at all: found without the prefilter.
+    const kanji = await list(owner, { search: "設計", searchContent: "1" });
+    expect(ids(kanji)).toContain(japanese.id);
+    await prisma.drawing.deleteMany({
+      where: { id: { in: [wrapped.id, spanish.id, japanese.id] } },
+    });
+  });
+
+  it("limits how often a user can search inside drawings", async () => {
+    const word = uniqueWord();
+    const drawing = await createDrawing(owner.user.id, `Named ${word}`, [
+      textElement(`inside ${word}`),
+    ]);
+    // Each request has its own term, so none is answered from the cache.
+    for (let i = 0; i < CONTENT_SEARCH_RATE_LIMIT_MAX; i += 1) {
+      const response = await list(owner, {
+        search: `${word}${i}`,
+        searchContent: "1",
+      });
+      expect(response.status).toBe(200);
+    }
+    const refused = await list(owner, { search: word, searchContent: "1" });
+    expect(refused.status).toBe(429);
+    expect(refused.body).toMatchObject({
+      error: "Rate limit exceeded",
+      code: CONTENT_SEARCH_RATE_LIMITED_CODE,
+    });
+    const refusedShared = await list(
+      owner,
+      { search: word, searchContent: "1" },
+      "/drawings/shared",
+    );
+    expect(refusedShared.status).toBe(429);
+
+    // The same search by name still works, and so do other users.
+    const byName = await list(owner, { search: word });
+    expect(byName.status).toBe(200);
+    expect(ids(byName)).toEqual([drawing.id]);
+    const ignored = await list(owner, { search: "__", searchContent: "1" });
+    expect(ignored.status).toBe(200);
+    const otherUser = await list(other, { search: word, searchContent: "1" });
+    expect(otherUser.status).toBe(200);
+  });
+
+  it("does not count a search answered from the cache", async () => {
+    const word = uniqueWord();
+    await createDrawing(owner.user.id, "Cached", [textElement(word)]);
+    for (let i = 0; i < CONTENT_SEARCH_RATE_LIMIT_MAX + 5; i += 1) {
+      const response = await list(owner, { search: word, searchContent: "1" });
+      expect(response.status).toBe(200);
+      expect(response.body.totalCount).toBe(1);
+    }
+  });
+
+  it("flags the result when the candidates exceed the byte cap", async () => {
+    const word = uniqueWord();
+    // Six documents of about 1 MB: the cap of 4 MB leaves room for three.
+    // (the text is stored twice, as `text` and `originalText`).
+    const padding = "lorem ipsum ".repeat(45_000);
+    const start = Date.now() - 60_000;
+    for (let i = 0; i < 6; i += 1) {
+      await prisma.drawing.create({
+        data: {
+          id: `${word}-${i}`,
+          name: `Large ${i}`,
+          elements: JSON.stringify([
+            textElement(padding),
+            textElement(`large ${word}`),
+          ]),
+          appState: "{}",
+          files: "{}",
+          userId: owner.user.id,
+          // Higher index is newer.
+          updatedAt: new Date(start + i * 1000),
+        },
+      });
+    }
+    const response = await list(owner, { search: word, searchContent: "1" });
+    expect(response.status).toBe(200);
+    expect(response.body.contentSearchTruncated).toBe(true);
+    expect(ids(response)).toEqual([`${word}-5`, `${word}-4`, `${word}-3`]);
+    await prisma.drawing.deleteMany({
+      where: { id: { startsWith: `${word}-` } },
+    });
   });
 
   it("never returns another user's drawing", async () => {

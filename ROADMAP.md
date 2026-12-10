@@ -58,11 +58,11 @@ Use Excalidraw frames as slides. Pairs with the animation panel this fork alread
 - [x] Slide order is stored in each frame's `customData.slideOrder`, so the backend stays untouched; frames without an order follow in reading order
 - [x] Present from a shared read-only link (reordering needs edit access)
 - [x] Link that opens straight into present mode (`?present=1`, optionally `&slide=N` and `&auto=SECONDS`), with a "Copy presentation link" button in the panel
-- [ ] Reveal the elements of a slide step by step
+- [x] Reveal the elements of a slide step by step ("Reveal step by step" per slide)
 - [x] Laser pointer while presenting (L or the toolbar button)
 - [x] Cross-fade between slides
-- [ ] Follow edits made while presenting (today the deck is the drawing as it was when the presentation started)
-- [ ] Add a slide from the panel, from a few layouts
+- [x] Follow edits made while presenting
+- [x] Add a slide from the panel
 - [x] Slides pasted or made from a template keep the order number they had; give them the last place instead
 - [x] Draw thumbnails only for the rows on screen (large decks)
 
@@ -81,8 +81,8 @@ Start a new drawing from an existing one. A template is any drawing kept in your
 - [x] Check what the existing backup/export already covers
 - [x] Select several drawings, or a whole collection, and download a zip of PNG, SVG or `.excalidraw` files
 - [ ] PDF as an export format
-- [ ] Limit a batch export by size as well as by count (200 drawings full of images can exhaust the tab's memory), and make cancel take effect while a listing or a drawing's images are loading
-- [ ] "Include subcollections": stop requests left over when switching collection, and refresh less than the whole subtree after each change
+- [x] Batch export stops at about 300 MB and lists what it skipped; cancel works while the listing loads
+- [x] "Include subcollections": requests are aborted when the list changes, and a rename, move, trash or duplicate updates the list in place
 - [ ] Remember "Include subcollections" with the account instead of the browser (needs a backend preference)
 
 ## 6. Favorites and recents
@@ -95,7 +95,7 @@ Stars and "recently opened" are per user and stored on the server (`DrawingMark`
 - [x] Backend image built and published from this fork (`publish-backend.yml`)
 - [x] Star toggle inside the editor
 - [x] Favorites in backups: the account backup carries the stars on your own drawings and an import restores them
-- [ ] Refresh the sidebar's favorites right after an import (today they appear on the next page load)
+- [x] Refresh the sidebar's favorites right after an import
 
 ## 7. Nested collections
 
@@ -142,7 +142,7 @@ Scheduled SQLite backups existed upstream, but only through environment variable
 - [x] **Back up now**, and a list of stored backups to download or delete
 - [ ] Restore a backup from the page (today: stop the backend and replace the database file)
 - [ ] Copy backups off the server (S3 or another volume)
-- [ ] Email or other notice when a scheduled backup fails
+- [x] Notice when a scheduled backup fails: a banner in the admin page and one email per run of failures to the admins (when mail is configured)
 
 ## 12. Wizard mark and error pages
 
@@ -162,7 +162,7 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 
 - [x] Notes per slide, stored in the frame's `customData`
 - [x] Presenter window (P while presenting) with the current slide, the next one, the notes and a timer, while the audience sees only the slide
-- [ ] Notes: a field left focused can write old text over notes a collaborator changed meanwhile; and the last 400 ms of typing are lost if the tab closes
+- [x] Notes adopt a collaborator's changes unless there is unsaved typing, and are flushed when the tab is hidden or closed
 
 ### 14. Phone remote for presentations
 
@@ -196,6 +196,6 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 
 - [x] Check what the dashboard search covers today (names only)
 - [x] Match the text inside drawings and the names of their frames ("Search inside drawings" toggle next to the search box)
-- [ ] Search index (a derived text column or FTS): today at most the 300 newest candidates are checked per search, and accented letters must match in case
-- [ ] Search inside drawings: its own rate limit (a term such as "id" makes every drawing a candidate, and each request parses up to 300 of them), and match text that is split over lines
-- [ ] Show the matching text on the drawing card instead of a list above the grid
+- [ ] Search index (a derived text column or FTS): a short common term such as "id" still makes every drawing a candidate, so the caps and the rate limit are what bound a search
+- [x] Search inside drawings has its own rate limit (30 a minute per user), scans at most 300 drawings or 4 MB per request, and matches text split over lines and accented letters in any case
+- [x] Show the matching text on the drawing card

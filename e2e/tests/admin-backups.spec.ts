@@ -121,3 +121,49 @@ test("an admin schedules backups, runs one, downloads it and deletes it", async 
     await resetBackups(page.request);
   }
 });
+
+test("a failed scheduled backup is shown in a banner", async ({ page }) => {
+  await signIn(page);
+  // A scheduled run cannot be made to fail from here, so the status the
+  // server would report after one is put into its answer.
+  let failed = true;
+  await page.route(/\/auth\/backups$/, async (route) => {
+    const response = await route.fetch();
+    const status = await response.json();
+    await route.fulfill({
+      response,
+      json: failed
+        ? {
+            ...status,
+            lastScheduledRun: {
+              at: "2026-12-10T03:00:00.000Z",
+              ok: false,
+              trigger: "schedule",
+              file: null,
+              error: "ENOSPC: no space left on device",
+            },
+            scheduledFailureStreak: 3,
+            scheduledFailureNotified: true,
+          }
+        : status,
+    });
+  });
+
+  await page.goto("/admin");
+  const card = page.getByRole("region", { name: "Database backups" });
+  const banner = card.getByTestId("backup-failure-banner");
+  await expect(banner).toBeVisible();
+  await expect(banner).toHaveAttribute("role", "alert");
+  await expect(banner).toContainText(
+    "The last scheduled backup failed: ENOSPC: no space left on device,",
+  );
+  await expect(banner).toContainText(
+    "3 scheduled backups in a row have failed. The admins were told by email.",
+  );
+
+  // Without a failed run there is no banner.
+  failed = false;
+  await page.reload();
+  await expect(card.getByText("Stored backups")).toBeVisible();
+  await expect(banner).toHaveCount(0);
+});

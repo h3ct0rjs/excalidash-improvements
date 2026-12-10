@@ -317,6 +317,16 @@ export const DrawingCard = memo(function DrawingCard({
                 {drawing.name}
               </h3>
             )}
+            {/* Fork: the text inside the drawing that matched the search. */}
+            {drawing.contentMatch ? (
+              <p
+                data-testid={`content-match-${drawing.id}`}
+                className="mt-0.5 truncate text-xs text-slate-500 dark:text-neutral-400"
+                title={drawing.contentMatch}
+              >
+                {drawing.contentMatch}
+              </p>
+            ) : null}
           </div>
 
           <div className="relative">

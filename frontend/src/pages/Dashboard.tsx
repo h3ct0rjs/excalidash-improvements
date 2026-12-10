@@ -26,12 +26,10 @@ import { useDashboardSort } from "./dashboard/useDashboardSort";
 import { useBatchExport } from "./dashboard/useBatchExport";
 import { useIncludeSubcollections } from "./dashboard/useIncludeSubcollections";
 import {
-  contentMatchEntries,
   shouldSearchContent,
   useSearchContent,
-  type ContentMatchEntry,
 } from "./dashboard/searchContent";
-import { ContentMatches } from "./dashboard/ContentMatches";
+import { ContentSearchNotes } from "./dashboard/ContentMatches";
 import type { BatchExportFormat } from "../utils/batchExport";
 import { displayFontFamily } from "../utils/displayFont";
 import { preloadEditor } from "../editorRoute";
@@ -113,6 +111,8 @@ const DashboardView: React.FC = () => {
     subcollectionIds,
     setTotalCount,
     contentSearchTruncated,
+    contentSearchPaused,
+    applyLocalDrawingChanges,
     isFetchingMore,
     isLoading,
     hasMore,
@@ -181,18 +181,6 @@ const DashboardView: React.FC = () => {
       ),
     [drawings, search, searchContent],
   );
-  // Fork: the text that matched inside each drawing, listed above the grid.
-  const contentMatches = React.useMemo(
-    () => (searchContent ? contentMatchEntries(sortedDrawings) : []),
-    [searchContent, sortedDrawings],
-  );
-  const openContentMatch = useCallback(
-    (entry: ContentMatchEntry) => {
-      prefetchDrawing(entry.id);
-      navigate(`/editor/${entry.id}`, { state: { drawingName: entry.name } });
-    },
-    [navigate],
-  );
   const selection = useDashboardSelection({
     drawings: sortedDrawings,
     selectedIds,
@@ -240,6 +228,7 @@ const DashboardView: React.FC = () => {
     uploadFiles,
     refreshDrawings,
     refreshCurrentDrawings,
+    applyLocalDrawingChanges,
     navigate,
   });
   const collectionActions = useDashboardCollectionActions({
@@ -275,10 +264,12 @@ const DashboardView: React.FC = () => {
       void batchExport.startExport(format, () => targets);
     } else if (exportCollection) {
       const collectionId = exportCollection.id;
-      void batchExport.startExport(format, () =>
+      void batchExport.startExport(format, (signal) =>
         fetchCollectionWithSubcollections(collectionId, subcollectionIds, {
           sortField: sortConfig.field,
           sortDirection: sortConfig.direction,
+          // Cancel stops the listing too, not only the export after it.
+          signal,
         }),
       );
     }
@@ -365,11 +356,9 @@ const DashboardView: React.FC = () => {
         searchContent={searchContentEnabled}
         onSearchContentChange={setSearchContentEnabled}
       />{" "}
-      <ContentMatches
-        entries={contentMatches}
-        term={search}
+      <ContentSearchNotes
         truncated={searchContent && contentSearchTruncated}
-        onOpen={openContentMatch}
+        paused={searchContent && contentSearchPaused}
       />{" "}
       <div
         className="min-h-full select-none relative"

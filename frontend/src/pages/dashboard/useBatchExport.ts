@@ -29,6 +29,12 @@ const pngDimensions = (width: number, height: number) => {
   return { width: width * scale, height: height * scale, scale };
 };
 
+// Cancel has to take effect inside one drawing too: a drawing with many
+// images is several requests and a render.
+const throwIfAborted = (signal: AbortSignal | undefined) => {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+};
+
 const exportOneDrawing = async (
   target: BatchExportTarget,
   format: BatchExportFormat,
@@ -38,19 +44,23 @@ const exportOneDrawing = async (
     omitPreview: true,
     signal,
   });
+  throwIfAborted(signal);
   // Images are stored as references in S3 mode; a file needs them inline.
+  // The image loader takes no abort signal, so the images of this drawing
+  // finish loading; nothing is done with them after a cancel.
   const files = await rehydrateFilesForExport(
     pickReferencedFiles(drawing.elements, drawing.files),
     drawing.id,
   );
+  throwIfAborted(signal);
   if (format === "excalidraw") {
+    // Compact: indentation adds a good part to a file that nobody reads.
     return JSON.stringify(
       buildExcalidrawDocument(drawing, files, window.location.origin),
-      null,
-      2,
     );
   }
   const { exportToBlob, exportToSvg } = await import("@excalidraw/excalidraw");
+  throwIfAborted(signal);
   const scene = {
     elements: drawing.elements.filter((element) => !element?.isDeleted),
     appState: {
@@ -65,6 +75,7 @@ const exportOneDrawing = async (
   };
   if (format === "svg") {
     const svg = await exportToSvg(scene);
+    throwIfAborted(signal);
     return new XMLSerializer().serializeToString(svg);
   }
   const blob = await exportToBlob({
@@ -72,6 +83,7 @@ const exportOneDrawing = async (
     mimeType: "image/png",
     getDimensions: pngDimensions,
   });
+  throwIfAborted(signal);
   return new Uint8Array(await blob.arrayBuffer());
 };
 

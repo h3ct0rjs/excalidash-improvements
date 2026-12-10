@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { SlideSvg } from "./SlideSvg";
 import { formatElapsed, hasSlideNotes, presenterKeyAction } from "./slides";
@@ -20,6 +20,7 @@ body { background: #111827; color: #f3f4f6; font: 15px/1.45 system-ui, -apple-sy
 .pv { display: flex; flex-direction: column; height: 100%; }
 .pv-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #1f2937; border-bottom: 1px solid #374151; }
 .pv-counter { font: 600 20px/1 ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 5ch; }
+.pv-step { font-size: 13px; color: #9ca3af; }
 .pv-timer { font: 600 20px/1 ui-monospace, SFMono-Regular, Menlo, monospace; margin-left: auto; font-variant-numeric: tabular-nums; }
 .pv button { font: inherit; color: inherit; background: #374151; border: 1px solid #4b5563; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .pv button:hover:not(:disabled) { background: #4b5563; }
@@ -43,9 +44,19 @@ const DOCUMENT = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><ti
 type PresenterWindowProps = {
   /** The window `openPresenterWindow` returned. */
   target: Window;
-  scene: PresentationScene;
+  /** Reads the drawing being presented; the same function throughout. */
+  getScene: () => PresentationScene | null;
   slides: Slide[];
+  /** Per slide: it is drawn again when its entry changes. */
+  revisions: readonly string[];
   index: number;
+  /** Fork: the step of a slide that is revealed step by step. */
+  step: number;
+  steps: number;
+  /** The elements shown at that step; all of them when undefined. */
+  revealed?: readonly string[];
+  /** Nothing comes after this: the last step of the last slide. */
+  atEnd: boolean;
   dark: boolean;
   onMove: (move: SlideMove) => void;
   onExit: () => void;
@@ -55,9 +66,14 @@ type PresenterWindowProps = {
 
 export const PresenterWindow: React.FC<PresenterWindowProps> = ({
   target,
-  scene,
+  getScene,
   slides,
+  revisions,
   index,
+  step,
+  steps,
+  revealed,
+  atEnd,
   dark,
   onMove,
   onExit,
@@ -66,7 +82,6 @@ export const PresenterWindow: React.FC<PresenterWindowProps> = ({
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [startedAt, setStartedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
-  const getScene = useCallback(() => scene, [scene]);
 
   // The window's document is written anew: a window of this name left over
   // from an earlier presentation is reused by the browser as it was.
@@ -149,18 +164,19 @@ export const PresenterWindow: React.FC<PresenterWindowProps> = ({
         <button
           type="button"
           onClick={() => onMove("previous")}
-          disabled={index === 0}
+          disabled={index === 0 && step === 0}
         >
           Previous
         </button>
         <span className="pv-counter" data-testid="presenter-counter">
           {index + 1} / {slides.length}
         </span>
-        <button
-          type="button"
-          onClick={() => onMove("next")}
-          disabled={index === slides.length - 1}
-        >
+        {steps > 1 ? (
+          <span className="pv-step" data-testid="presenter-step">
+            step {step + 1} of {steps}
+          </span>
+        ) : null}
+        <button type="button" onClick={() => onMove("next")} disabled={atEnd}>
           Next
         </button>
         <span
@@ -188,7 +204,8 @@ export const PresenterWindow: React.FC<PresenterWindowProps> = ({
           <SlideSvg
             getScene={getScene}
             frameId={slide.id}
-            revision=""
+            revision={revisions[index] ?? ""}
+            only={revealed}
             dark={dark}
             animated={false}
             inlineFonts
@@ -202,7 +219,7 @@ export const PresenterWindow: React.FC<PresenterWindowProps> = ({
             <SlideSvg
               getScene={getScene}
               frameId={next.id}
-              revision=""
+              revision={revisions[index + 1] ?? ""}
               dark={dark}
               animated={false}
               inlineFonts

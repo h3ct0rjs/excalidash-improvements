@@ -114,3 +114,32 @@ export const formatServerTime = (iso: string, timeZone: string): string => {
     return new Intl.DateTimeFormat(undefined, options).format(date);
   }
 };
+
+/**
+ * What the failure banner of the backups card says, or null when the last
+ * scheduled backup worked (or none has run, or the server does not say).
+ */
+export const scheduledBackupFailure = (status: {
+  serverTimeZone: string;
+  lastScheduledRun?: { at: string; ok: boolean; error: string | null } | null;
+  scheduledFailureStreak?: number;
+  scheduledFailureNotified?: boolean;
+}): { message: string; detail: string | null } | null => {
+  const run = status.lastScheduledRun;
+  if (!run || run.ok) return null;
+  const reason =
+    (run.error ?? "").replace(/\s+/g, " ").trim() || "unknown error";
+  const streak = status.scheduledFailureStreak ?? 1;
+  const details = [
+    ...(streak > 1
+      ? [`${streak} scheduled backups in a row have failed.`]
+      : []),
+    ...(status.scheduledFailureNotified
+      ? ["The admins were told by email."]
+      : []),
+  ];
+  return {
+    message: `The last scheduled backup failed: ${reason}, ${formatServerTime(run.at, status.serverTimeZone)}`,
+    detail: details.length > 0 ? details.join(" ") : null,
+  };
+};

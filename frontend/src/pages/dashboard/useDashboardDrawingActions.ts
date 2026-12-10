@@ -30,6 +30,11 @@ type UseDashboardDrawingActionsParams = {
   uploadFiles: (files: File[], collectionId: string | null) => Promise<void>;
   refreshDrawings: () => Promise<void>;
   refreshCurrentDrawings: () => Promise<void>;
+  /**
+   * Fork: puts the server's answer to a change into the list on screen and
+   * says whether it did; when it did not, the list is loaded again.
+   */
+  applyLocalDrawingChanges?: (changed: DrawingSummary[]) => boolean;
   navigate: NavigateFunction;
 };
 
@@ -42,13 +47,30 @@ const showTemporaryViewerError = (
 };
 
 // A partial failure still has to wait for the other mutations before reloading.
-const runForDrawings = async (
+const runForDrawings = async <T>(
   ids: string[],
-  mutate: (id: string) => Promise<unknown>,
-) => {
+  mutate: (id: string) => Promise<T>,
+): Promise<T[]> => {
   const results = await Promise.allSettled(ids.map(mutate));
-  const rejected = results.find((result) => result.status === "rejected");
-  if (rejected) throw rejected.reason;
+  const values: T[] = [];
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+    values.push(result.value);
+  }
+  return values;
+};
+
+// Fork: the drawings a mutation answered with, or null when its answer is
+// something else (a plain "success", nothing at all).
+const drawingsFrom = (result: unknown): DrawingSummary[] | null => {
+  const items = Array.isArray(result) ? result : [result];
+  const isDrawing = (item: unknown): item is DrawingSummary =>
+    typeof item === "object" &&
+    item !== null &&
+    typeof (item as DrawingSummary).id === "string" &&
+    typeof (item as DrawingSummary).name === "string" &&
+    "collectionId" in item;
+  return items.length > 0 && items.every(isDrawing) ? items : null;
 };
 
 export const useDashboardDrawingActions = ({
@@ -66,6 +88,7 @@ export const useDashboardDrawingActions = ({
   uploadFiles,
   refreshDrawings,
   refreshCurrentDrawings,
+  applyLocalDrawingChanges,
   navigate,
 }: UseDashboardDrawingActionsParams) => {
   const [confirmationView, setConfirmationView] = useState(listKey);
@@ -216,14 +239,16 @@ export const useDashboardDrawingActions = ({
   const changeDrawings = useCallback(
     async (mutate: () => Promise<unknown>, errorMessage: string) => {
       try {
-        await mutateDashboardDrawings(mutate);
+        const changed = drawingsFrom(await mutateDashboardDrawings(mutate));
+        // Fork: a collection listed with its subcollections is not loaded
+        // again when the answer can be put into the list as it is.
+        if (changed && applyLocalDrawingChanges?.(changed)) return;
       } catch (error) {
         console.error(errorMessage, error);
-      } finally {
-        await refreshCurrentDrawings();
       }
+      await refreshCurrentDrawings();
     },
-    [refreshCurrentDrawings],
+    [refreshCurrentDrawings, applyLocalDrawingChanges],
   );
 
   const handleRenameDrawing = useCallback(
@@ -356,18 +381,21 @@ export const useDashboardDrawingActions = ({
     async (ids: string[]) => {
       if (ids.length === 0) return;
       try {
-        await mutateDashboardDrawings(
-          () => runForDrawings(ids, api.duplicateDrawing),
-          { changesExisting: false },
+        const copies = drawingsFrom(
+          await mutateDashboardDrawings(
+            () => runForDrawings(ids, api.duplicateDrawing),
+            { changesExisting: false },
+          ),
         );
+        // Fork: see changeDrawings.
+        if (copies && applyLocalDrawingChanges?.(copies)) return;
       } catch (error) {
         console.error("Failed to duplicate drawing:", error);
-      } finally {
-        // This callback is scoped to the view where the action started.
-        await refreshDrawings();
       }
+      // This callback is scoped to the view where the action started.
+      await refreshDrawings();
     },
-    [refreshDrawings],
+    [refreshDrawings, applyLocalDrawingChanges],
   );
 
   const handleDuplicateDrawing = useCallback(

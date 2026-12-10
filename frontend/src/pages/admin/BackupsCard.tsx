@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { DatabaseBackup, Download, Trash2 } from "lucide-react";
+import { AlertTriangle, DatabaseBackup, Download, Trash2 } from "lucide-react";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import { PlayfulSwitch } from "../../components/PlayfulSwitch";
 import {
@@ -13,6 +13,7 @@ import {
 import {
   formatBytes,
   formatServerTime,
+  scheduledBackupFailure,
   WEEKDAYS,
   type BackupFrequency,
 } from "./backupSchedule";
@@ -39,6 +40,8 @@ export const BackupsCard: React.FC<{ backups: BackupSettingsState }> = ({
   if (!status) return null;
 
   const zone = status.serverTimeZone;
+  // Fork: nobody looks at this page every day, so a failed run is loud.
+  const scheduledFailure = scheduledBackupFailure(status);
   const usesTime = form.frequency === "daily" || form.frequency === "weekly";
   const scheduleDescription = () => {
     if (!status.config.enabled) return "No backups are scheduled";
@@ -67,6 +70,23 @@ export const BackupsCard: React.FC<{ backups: BackupSettingsState }> = ({
           />
         ) : (
           <>
+            {scheduledFailure ? (
+              <div
+                role="alert"
+                data-testid="backup-failure-banner"
+                className="flex items-start gap-2 border-b-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200 sm:px-5"
+              >
+                <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="break-words">{scheduledFailure.message}</p>
+                  {scheduledFailure.detail ? (
+                    <p className="mt-0.5 text-xs font-medium">
+                      {scheduledFailure.detail}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
             <SettingsRow
               title="Scheduled backups"
               description={scheduleDescription()}

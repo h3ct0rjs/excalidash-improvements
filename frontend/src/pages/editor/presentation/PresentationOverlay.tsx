@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   ChevronLeft,
@@ -13,13 +20,24 @@ import { LaserLayer } from "./LaserLayer";
 import { prefersReducedMotion } from "./motion";
 import { openPresenterWindow } from "./presenterPopup";
 import { PresenterWindow } from "./PresenterWindow";
+import {
+  applyRevealMove,
+  clampRevealPosition,
+  followSlideIndex,
+  isRevealEnd,
+  isRevealSlide,
+  revealStepCount,
+  revealUnits,
+  revealedIds,
+} from "./reveal";
+import { RevealSlide } from "./RevealSlide";
 import { SlideSvg } from "./SlideSvg";
-import { applyPresentationAction, presentationKeyAction } from "./slides";
+import { presentationKeyAction, slideRevisions } from "./slides";
 import type { PresentationScene } from "./renderSlide";
 import type { PresentationAction, Slide, SlideMove } from "./slides";
 
 type PresentationOverlayProps = {
-  /** The drawing as it was when the presentation started. */
+  /** The drawing being presented; a new one when a slide changed. */
   scene: PresentationScene;
   slides: Slide[];
   startIndex: number;
@@ -34,9 +52,14 @@ type PresentationOverlayProps = {
 const FADE_MS = 200;
 const POPUP_BLOCKED = "Allow pop-ups to open the presenter view";
 const NOTICE_MS = 6000;
+// More steps than this are counted with numbers, not with dots.
+const MAX_STEP_DOTS = 12;
 
-/** One showing of a slide: a new one each time, so it is drawn anew. */
-type Showing = { index: number; serial: number };
+/**
+ * One showing of a slide: a new one each time, so it is drawn anew. `step`
+ * is how far a slide that is revealed step by step has got.
+ */
+type Showing = { index: number; step: number; serial: number };
 type View = Showing & { leaving: Showing | null };
 
 /**
@@ -88,14 +111,70 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
 }) => {
   const [view, setView] = useState<View>(() => ({
     index: Math.min(Math.max(0, startIndex), slides.length - 1),
+    step: 0,
     serial: 0,
     leaving: null,
   }));
-  const index = view.index;
   const [laser, setLaser] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const getScene = useCallback(() => scene, [scene]);
+
+  // Fork: the deck follows the drawing. The slides read the scene through a
+  // function that stays the same, and each is drawn again only when its own
+  // revision changes: an edit elsewhere does not restart its animations.
+  // Set in a layout effect, which runs before the slides' own effects.
+  const sceneRef = useRef(scene);
+  useLayoutEffect(() => {
+    sceneRef.current = scene;
+  }, [scene]);
+  const getScene = useCallback(() => sceneRef.current, []);
+
+  // Per slide: its revision, and for a slide revealed step by step its units.
+  const deck = useMemo(() => {
+    const revisions = slideRevisions(scene.elements, slides);
+    return slides.map((slide, at) => {
+      const units = isRevealSlide(slide.frame)
+        ? revealUnits(scene.elements, slide.id)
+        : [];
+      return {
+        revision: revisions[at],
+        units,
+        steps: revealStepCount(slide.frame, units.length),
+      };
+    });
+  }, [scene, slides]);
+  // The same array while the numbers are the same, so the handlers below
+  // (and the auto-advance timer) are not made anew by every edit.
+  const countsKey = deck.map((entry) => entry.steps).join(",");
+  const counts = useMemo(
+    () => (countsKey === "" ? [] : countsKey.split(",").map(Number)),
+    [countsKey],
+  );
+
+  // The deck changed: stay on the same frame wherever it is now. A slide
+  // that was deleted gives way to the one that took its place.
+  const [seenSlides, setSeenSlides] = useState(slides);
+  if (slides !== seenSlides) {
+    setSeenSlides(slides);
+    const before = seenSlides.map((entry) => entry.id);
+    const after = slides.map((entry) => entry.id);
+    const nextIndex = followSlideIndex(before, after, view.index);
+    const same = after[nextIndex] === before[view.index];
+    if (nextIndex !== view.index || !same || view.leaving)
+      setView({
+        index: nextIndex,
+        step: same ? view.step : 0,
+        serial: same ? view.serial : view.serial + 1,
+        leaving: null,
+      });
+  }
+  // A step that no longer exists (its element was deleted) is the last one.
+  const { slide: index, step } = clampRevealPosition(
+    { slide: view.index, step: view.step },
+    counts,
+  );
+  const steps = deck[index]?.steps ?? 1;
+  const atEnd = isRevealEnd({ slide: index, step }, counts);
 
   // Fork: the presenter view, a second window for the speaker. It is opened
   // straight from the key or the click, which is what lets a browser allow
@@ -168,22 +247,28 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       // Under reduced motion the slide is simply replaced.
       const fade = !prefersReducedMotion();
       setView((current) => {
-        const next = applyPresentationAction(
-          action,
-          current.index,
-          slides.length,
+        const from = clampRevealPosition(
+          { slide: current.index, step: current.step },
+          counts,
         );
-        if (next === current.index) return current;
+        const to = applyRevealMove(action, from, counts);
+        // Fork: a step of the same slide adds to what is shown or takes
+        // from it; the slide is not drawn anew.
+        if (to.slide === current.index)
+          return to.step === current.step
+            ? current
+            : { ...current, step: to.step };
         return {
-          index: next,
+          index: to.slide,
+          step: to.step,
           serial: current.serial + 1,
           leaving: fade
-            ? { index: current.index, serial: current.serial }
+            ? { index: current.index, step: from.step, serial: current.serial }
             : null,
         };
       });
     },
-    [onExit, slides.length, toggleFullscreen, togglePresenter],
+    [counts, onExit, toggleFullscreen, togglePresenter],
   );
   const move = useCallback((action: SlideMove) => run(action), [run]);
 
@@ -202,13 +287,14 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
     return () => clearTimeout(timer);
   }, [view.leaving, view.serial]);
 
-  // Fork: `&auto=SECONDS` in a presentation link. Every slide gets its full
-  // time, also after moving by hand, and the last one stays.
+  // Fork: `&auto=SECONDS` in a presentation link. Every slide, and every
+  // step of a slide revealed step by step, gets its full time, also after
+  // moving by hand, and the last one stays.
   useEffect(() => {
-    if (!autoAdvance || index >= slides.length - 1) return;
+    if (!autoAdvance || atEnd) return;
     const timer = setTimeout(() => run("next"), autoAdvance * 1000);
     return () => clearTimeout(timer);
-  }, [autoAdvance, index, run, slides.length]);
+  }, [atEnd, autoAdvance, index, run, step]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -277,6 +363,7 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
 
   const slide = slides[index];
   if (!slide) return null;
+  const revealed = steps > 1 ? revealedIds(deck[index].units, step) : undefined;
   const button =
     "flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent";
 
@@ -293,6 +380,8 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       <div
         ref={stageRef}
         data-testid="presentation-stage"
+        // Fork: "step/steps" on a slide that is revealed step by step.
+        data-reveal-step={steps > 1 ? `${step + 1}/${steps}` : undefined}
         className={clsx("relative h-full w-full", laser && "cursor-none")}
         // With the laser on, a click points at something: it is not "next".
         onClick={() => {
@@ -301,22 +390,41 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       >
         {[view.leaving, view].map((showing) => {
           const shown = showing && slides[showing.index];
-          if (!showing || !shown) return null;
+          const entry = showing && deck[showing.index];
+          if (!showing || !shown || !entry) return null;
           return (
             <SlideLayer
               key={showing.serial}
               leaving={showing !== view}
               fade={view.leaving !== null}
             >
-              <SlideSvg
-                getScene={getScene}
-                frameId={shown.id}
-                revision=""
-                dark={dark}
-                animated
-                label={shown.title}
-                className="h-full w-full"
-              />
+              {entry.steps > 1 ? (
+                <RevealSlide
+                  getScene={getScene}
+                  frameId={shown.id}
+                  frameRevision={`${shown.frame.version ?? 0}`}
+                  dark={dark}
+                  animated
+                  units={entry.units}
+                  step={
+                    showing === view
+                      ? step
+                      : Math.min(showing.step, entry.steps - 1)
+                  }
+                  label={shown.title}
+                  className="h-full w-full"
+                />
+              ) : (
+                <SlideSvg
+                  getScene={getScene}
+                  frameId={shown.id}
+                  revision={entry.revision}
+                  dark={dark}
+                  animated
+                  label={shown.title}
+                  className="h-full w-full"
+                />
+              )}
             </SlideLayer>
           );
         })}
@@ -324,6 +432,7 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       </div>
       <p className="sr-only" aria-live="polite">
         Slide {index + 1} of {slides.length}: {slide.title}
+        {steps > 1 ? `, step ${step + 1} of ${steps}` : ""}
       </p>
       {notice ? (
         <p
@@ -337,9 +446,14 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
       {presenter ? (
         <PresenterWindow
           target={presenter}
-          scene={scene}
+          getScene={getScene}
           slides={slides}
+          revisions={deck.map((entry) => entry.revision)}
           index={index}
+          step={step}
+          steps={steps}
+          revealed={revealed}
+          atEnd={atEnd}
           dark={dark}
           onMove={move}
           onExit={onExit}
@@ -351,7 +465,7 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
           type="button"
           className={button}
           onClick={() => run("previous")}
-          disabled={index === 0}
+          disabled={index === 0 && step === 0}
           aria-label="Previous slide"
         >
           <ChevronLeft size={20} />
@@ -362,11 +476,32 @@ export const PresentationOverlay: React.FC<PresentationOverlayProps> = ({
         >
           {index + 1} / {slides.length}
         </span>
+        {steps > 1 ? (
+          // Fork: how far the slide's step-by-step reveal has got.
+          <span
+            data-testid="reveal-steps"
+            aria-hidden="true"
+            title={`Step ${step + 1} of ${steps}`}
+            className="flex items-center gap-1 px-1 font-mono text-xs text-white/80"
+          >
+            {steps > MAX_STEP_DOTS
+              ? `${step + 1}/${steps}`
+              : Array.from({ length: steps }, (_, at) => (
+                  <span
+                    key={at}
+                    className={clsx(
+                      "h-1.5 w-1.5 rounded-full",
+                      at <= step ? "bg-white" : "bg-white/30",
+                    )}
+                  />
+                ))}
+          </span>
+        ) : null}
         <button
           type="button"
           className={button}
           onClick={() => run("next")}
-          disabled={index === slides.length - 1}
+          disabled={atEnd}
           aria-label="Next slide"
         >
           <ChevronRight size={20} />

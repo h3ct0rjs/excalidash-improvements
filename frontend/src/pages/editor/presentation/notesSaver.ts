@@ -32,3 +32,42 @@ export const registerNotesSaver = (
 
 export const notesSaverFor = (getScene: GetScene) =>
   savers.get(getScene) ?? null;
+
+// Fork: the other things the panel does to the drawing reach the hook the
+// same way: turning a slide's step-by-step reveal on or off, and adding a
+// slide.
+export type SlidePanelActions = {
+  setReveal: (slideId: string, on: boolean) => void;
+  addSlide: () => void;
+};
+
+const panelActions = new WeakMap<GetScene, SlidePanelActions>();
+
+export const registerPanelActions = (
+  getScene: GetScene,
+  actions: SlidePanelActions,
+) => {
+  panelActions.set(getScene, actions);
+  return () => {
+    if (panelActions.get(getScene) === actions) panelActions.delete(getScene);
+  };
+};
+
+export const panelActionsFor = (getScene: GetScene) =>
+  panelActions.get(getScene) ?? null;
+
+// Fork: notes typed a moment ago wait for a short timer before they are
+// written. Whoever is about to read the drawing (Present, the print view)
+// asks the open notes fields to write now.
+const flushers = new Set<() => void>();
+
+export const registerNotesFlusher = (flush: () => void) => {
+  flushers.add(flush);
+  return () => {
+    flushers.delete(flush);
+  };
+};
+
+export const flushPendingNotes = () => {
+  for (const flush of [...flushers]) flush();
+};

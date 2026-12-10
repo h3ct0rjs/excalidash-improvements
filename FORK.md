@@ -46,15 +46,17 @@ Upstream schedules SQLite backups with `BACKUP_SCHEDULE` and `BACKUP_RETENTION_D
 
 A schedule saved from the page may fire at most once every five minutes. Only files named `excalidash-sqlite-*.db` in `BACKUP_DIR` are listed, served or deleted. PostgreSQL servers show the card as not available.
 
+The last scheduled run and the count of failures in a row are kept in `excalidash-backup-status.json` in the backup directory. A failed run shows a banner in the admin page and, when mail is configured, sends one email per run of failures to the active admins. `backend/src/backups/failureNotice.ts`.
+
 ### Presentations
 
-Frontend only, in `frontend/src/pages/editor/presentation/`. Every frame is a slide. `slides.ts` holds the rules (order, titles, keys); the order lives in each frame's `customData.slideOrder`, written through `updateScene`, so it is saved, synced to collaborators and backed up like any other change. `SlidesPanel.tsx` is the panel behind the header's **Slides** button and `PresentationOverlay.tsx` is present mode. A slide is drawn with `exportToSvg` and `exportingFrame`, which is also what makes the Animate panel's animations play: they are SMIL in that SVG, and each slide gets a new node, so they start from the beginning. The deck is a copy of the drawing taken when the presentation starts.
+Frontend only, in `frontend/src/pages/editor/presentation/`. Every frame is a slide. `slides.ts` holds the rules (order, titles, keys); the order lives in each frame's `customData.slideOrder`, written through `updateScene`, so it is saved, synced to collaborators and backed up like any other change. `SlidesPanel.tsx` is the panel behind the header's **Slides** button and `PresentationOverlay.tsx` is present mode. A slide is drawn with `exportToSvg` and `exportingFrame`, which is also what makes the Animate panel's animations play: they are SMIL in that SVG, and each slide gets a new node, so they start from the beginning.
 
 A link with `?present=1` opens straight into present mode; `&slide=N` picks the slide and `&auto=SECONDS` (2 to 120) advances on its own. The panel has a button that copies that link. While presenting, L or the toolbar button turns on a laser pointer, and slides cross-fade. Frames that share an order number (pasted, or from a template) are renumbered so the later ones go last. `pages/editor/presentation/LaserLayer.tsx`, `motion.ts`.
 
 ### Batch export and subcollections on the dashboard
 
-With drawings selected, the download button in the selection toolbar exports them as `.excalidraw`, PNG or SVG files in one zip (`excalidash-export-YYYY-MM-DD.zip`); with nothing selected and a collection open it exports the collection. At most 200 drawings; failures are listed in `failed.txt`. `utils/batchExport.ts`, `pages/dashboard/useBatchExport.ts`.
+With drawings selected, the download button in the selection toolbar exports them as `.excalidraw`, PNG or SVG files in one zip (`excalidash-export-YYYY-MM-DD.zip`); with nothing selected and a collection open it exports the collection. At most 200 drawings and about 300 MB; failures and skipped drawings are listed in `failed.txt`. `utils/batchExport.ts`, `pages/dashboard/useBatchExport.ts`.
 
 "Include subcollections" shows the drawings of the open collection and of everything under it. The choice is kept in the browser. In that mode the dashboard loads each collection whole and sorts in the browser, so there is no paging. `pages/dashboard/useIncludeSubcollections.ts`.
 
@@ -62,13 +64,15 @@ With drawings selected, the download button in the selection toolbar exports the
 
 Each slide can carry notes, kept in the frame's `customData.slideNotes`. While presenting, P opens a presenter window (current slide, next slide, notes, timer); its keys drive the presentation. "Print / save as PDF" in the Slides panel builds a print document with one page per slide and opens the browser's print dialog. `pages/editor/presentation/{SlideNotesEditor,PresenterWindow}.tsx`, `presenterPopup.ts`, `printDocument.ts`, `printDeck.ts`.
 
+A slide with "Reveal step by step" (`customData.slideReveal`) shows its top-level parts one at a time: groups count as one part, in reading order. It is drawn as a stack of SVG layers, one per part. The deck follows the drawing while presenting. "Add slide" in the panel appends an empty frame after the last slide. `pages/editor/presentation/reveal.ts`, `RevealSlide.tsx`.
+
 ### Minimap
 
 A toggle in the editor header shows an overview of the scene with the viewport; clicking or dragging in it moves the canvas. Off by default, kept in the browser. `pages/editor/minimap/`.
 
 ### Search inside drawings
 
-With the toggle next to the dashboard search on, the drawings lists take `searchContent=1` and also match the text of text elements and the names of frames, within the same access rules as the list. Matches carry a `contentMatch` snippet. There is no index: at most the 300 newest candidates are checked, and the response says so with `contentSearchTruncated`. `backend/src/routes/dashboard/drawingContentSearch.ts`.
+With the toggle next to the dashboard search on, the drawings lists take `searchContent=1` and also match the text of text elements and the names of frames, within the same access rules as the list. Matches carry a `contentMatch` snippet. There is no index: at most 300 candidates or 4 MB of scene data are checked per request, and the response says so with `contentSearchTruncated`. Content searches have their own limit of 30 a minute per user (429 with code `CONTENT_SEARCH_RATE_LIMITED`; the dashboard then falls back to names). `backend/src/routes/dashboard/drawingContentSearch.ts`.
 
 ### Favorites in backups
 

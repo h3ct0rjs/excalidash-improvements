@@ -4,6 +4,21 @@ Registro de lo que se va añadiendo a este fork, versión por versión, con la m
 
 Cada versión se publica como `ghcr.io/h3ct0rjs/excalidash-frontend` y `excalidash-backend` con la misma etiqueta.
 
+## 0.7.0-animate.16 — 2026-12-10
+
+**Tercer lote: presentaciones y ajustes tras las revisiones** (ROADMAP 3, 5, 6, 7, 11, 13 y 20)
+
+- **Revelar paso a paso** (3): casilla "Reveal step by step" por diapositiva; cada avance muestra un elemento más antes de pasar a la siguiente.
+- **Cambios en vivo** (3): la presentación sigue los cambios hechos en el dibujo mientras se presenta.
+- **Añadir diapositiva** (3): botón "Add slide" en el panel Slides.
+- **Notas** (13): ya no pisan los cambios de un colaborador y se guardan al ocultar o cerrar la pestaña.
+- **Búsqueda dentro de los dibujos** (20): límite propio de 30 búsquedas por minuto por usuario, tope de 300 dibujos o 4 MB por búsqueda, encuentra texto partido en líneas y letras acentuadas, y el fragmento se ve en la tarjeta.
+- **Exportación por lotes** (5): se detiene hacia los 300 MB y lista lo omitido; cancelar responde antes.
+- **Subcolecciones** (7): menos peticiones al cambiar de colección o al renombrar, mover o borrar.
+- **Favoritos** (6): aparecen justo después de importar un respaldo.
+- **Respaldos programados** (11): si falla uno, aviso rojo en Admin y un correo a los administradores (si hay correo configurado). El estado se guarda en `excalidash-backup-status.json` junto a los respaldos.
+- Frontend y backend, sin cambios de base de datos.
+
 ## 0.7.0-animate.15 — 2026-12-10
 
 **Segundo lote del backlog** (ROADMAP 6, 12, 13, 15, 17 y 20)
