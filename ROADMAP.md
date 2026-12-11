@@ -59,6 +59,7 @@ Use Excalidraw frames as slides. Pairs with the animation panel this fork alread
 - [x] Present from a shared read-only link (reordering needs edit access)
 - [x] Link that opens straight into present mode (`?present=1`, optionally `&slide=N` and `&auto=SECONDS`), with a "Copy presentation link" button in the panel
 - [x] Reveal the elements of a slide step by step ("Reveal step by step" per slide)
+- [ ] Reveal: draw a slide with many parts more cheaply (today one full drawing per part)
 - [x] Laser pointer while presenting (L or the toolbar button)
 - [x] Cross-fade between slides
 - [x] Follow edits made while presenting
@@ -83,6 +84,7 @@ Start a new drawing from an existing one. A template is any drawing kept in your
 - [ ] PDF as an export format
 - [x] Batch export stops at about 300 MB and lists what it skipped; cancel works while the listing loads
 - [x] "Include subcollections": requests are aborted when the list changes, and a rename, move, trash or duplicate updates the list in place
+- [ ] "Include subcollections": changes made by other people show only on the next load
 - [ ] Remember "Include subcollections" with the account instead of the browser (needs a backend preference)
 
 ## 6. Favorites and recents
@@ -198,4 +200,5 @@ Items 13 to 20 come from a review of what Excalidraw+ (the hosted product) offer
 - [x] Match the text inside drawings and the names of their frames ("Search inside drawings" toggle next to the search box)
 - [ ] Search index (a derived text column or FTS): a short common term such as "id" still makes every drawing a candidate, so the caps and the rate limit are what bound a search
 - [x] Search inside drawings has its own rate limit (30 a minute per user), scans at most 300 drawings or 4 MB per request, and matches text split over lines and accented letters in any case
+- [ ] With "Include subcollections" a search inside drawings costs one request per collection, so a wide tree reaches the rate limit after two or three searches
 - [x] Show the matching text on the drawing card
